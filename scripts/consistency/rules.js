@@ -47,6 +47,11 @@ const MIRRORED_FILES = [
   'src/app/api/admin/events/route.ts',
   'src/app/api/admin/events/[id]/route.ts',
   'src/app/api/admin/event-checklists/route.ts',
+
+  // Order-line SKU reader + its spec — R66Emporium was first (69f09d7a), both sites
+  // must read "SKU – Title" the same way (hyphens kept, spreadsheet quotes stripped).
+  'src/lib/line-sku.ts',
+  'scripts/test-line-sku.mjs',
 ]
 
 /**

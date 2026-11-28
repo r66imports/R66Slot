@@ -1,3 +1,4 @@
+import { lineSku, normalizeSku, skuFromLineDescription } from './line-sku'
 // Profit & Loss for Accounting → Profit.
 //
 // Sold goods are costed at LANDED cost: the line's `_costPrice` (the product's costPerItem captured
@@ -26,6 +27,7 @@ export interface ProfitLineItem {
   qty: number
   unitPrice: number
   description: string
+  sku?: string
   _service?: boolean
   _costPrice?: number
 }
@@ -74,10 +76,11 @@ export interface ProfitSummary {
 }
 
 const num = (v: unknown) => Number(v) || 0
-const skuKey = (s: unknown) => String(s ?? '').trim().toLowerCase()
+// Shared reader (src/lib/line-sku.ts): ignores case, quotes and stray spaces.
+const skuKey = (s: unknown) => normalizeSku(s).toLowerCase()
 
 export function skuFromDescription(desc: unknown): string {
-  return String(desc ?? '').split(' – ')[0].trim()
+  return skuFromLineDescription(desc)
 }
 
 function isService(li: ProfitLineItem): boolean {
@@ -116,7 +119,7 @@ export function computeProfit(docs: ProfitDoc[], products: ProfitProduct[]): Pro
       if (isService(li)) { serviceSales += revenue; continue }
       if (qty === 0 && revenue === 0) continue
 
-      const sku = skuFromDescription(li.description)
+      const sku = lineSku(li)
       const product = bySku.get(skuKey(sku))
       const snapshot = num(li._costPrice)
       const cost = snapshot > 0 ? snapshot : num(product?.costPerItem)

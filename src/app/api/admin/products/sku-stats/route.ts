@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server'
 import { blobRead } from '@/lib/blob-storage'
+import { splitLineDescription } from '@/lib/line-sku'
 
 function parseSku(description: string): string {
-  const sep = description.indexOf(' \u2013 ')
-  return sep !== -1 ? description.slice(0, sep).trim() : ''
+  // Shared reader (src/lib/line-sku.ts) — strips quotes, keeps hyphens inside SKUs.
+  const s = splitLineDescription(description)
+  return s.hasSeparator ? s.sku : ''
 }
 
 export async function GET(request: Request) {

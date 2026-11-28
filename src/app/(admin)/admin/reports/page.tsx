@@ -1,6 +1,7 @@
 ﻿'use client'
 
 import { useState, useEffect, useMemo } from 'react'
+import { splitLineDescription } from '@/lib/line-sku'
 
 interface LineItem {
   description: string
@@ -62,11 +63,9 @@ const DATE_RANGES = [
 ]
 
 function parseSku(description: string): { sku: string; title: string } {
-  const sep = description.indexOf(' – ')
-  if (sep !== -1) {
-    return { sku: description.slice(0, sep).trim(), title: description.slice(sep + 3).trim() }
-  }
-  return { sku: '', title: description.trim() }
+  // Shared reader (src/lib/line-sku.ts) — strips quotes, keeps hyphens inside SKUs.
+  const s = splitLineDescription(description)
+  return s.hasSeparator ? { sku: s.sku, title: s.title } : { sku: '', title: description.trim() }
 }
 
 function fmtPrice(n: number) {

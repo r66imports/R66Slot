@@ -1,6 +1,7 @@
 ﻿'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { splitLineDescription } from '@/lib/line-sku'
 import { paymentSplit, type SplitInvoice } from '@/lib/invoice-payment-split'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -68,11 +69,10 @@ function fmtDate(d: string) {
 function uid() {
   return `x_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
 }
-function parseSku(desc: string) {
-  const i = desc.indexOf(' – ')
-  return i !== -1
-    ? { sku: desc.slice(0, i).trim(), title: desc.slice(i + 3).trim() }
-    : { sku: '', title: desc.trim() }
+function parseSku(description: string): { sku: string; title: string } {
+  // Shared reader (src/lib/line-sku.ts) — strips quotes, keeps hyphens inside SKUs.
+  const s = splitLineDescription(description)
+  return s.hasSeparator ? { sku: s.sku, title: s.title } : { sku: '', title: description.trim() }
 }
 
 // ─── SVG Bar Chart ─────────────────────────────────────────────────────────────

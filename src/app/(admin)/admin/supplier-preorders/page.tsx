@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { compareSku, formatZAR } from '@/lib/preorder-pricing'
+import { skuFromLineDescription, skuKey } from '@/lib/line-sku'
 import { documentTotal, settledAmount, balanceDue, MONEY_EPSILON } from '@/lib/payment-math'
 import { SkuPreviewModal, SkuThumb, type SkuPreviewItem } from '@/components/supplier/SkuPreview'
 import type { CostingAccount, SupplierPreOrder, SupplierPreOrderLine } from '@/types/supplier-preorder'
@@ -24,9 +25,8 @@ const DOC_LABEL: Record<string, string> = {
   salesorder: 'Sales Order',
 }
 
-/** Same split as extractSku in order-helpers (server-only, so not importable here). */
-const skuOf = (description: string) =>
-  (description || '').split(/\s*–\s*|\s+-\s+/)[0]?.trim().toUpperCase() || ''
+/** Shared reader (src/lib/line-sku.ts) — same as extractSku in order-helpers. */
+const skuOf = (description: string) => skuKey(skuFromLineDescription(description))
 
 /** The one price a line is charged at — what the client is shown (clientQuoteZAR). */
 const unitPriceOf = (l: PricedLine) => l.quoteZAR || l.estRetailZAR || 0

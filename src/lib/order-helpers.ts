@@ -1,5 +1,6 @@
 import { db } from '@/lib/db'
 import { logStockChange } from '@/lib/stock-log'
+import { skuFromLineDescription } from '@/lib/line-sku'
 
 export interface LineItem {
   id: string
@@ -25,8 +26,9 @@ export function isStockLine(li: { _service?: boolean } | undefined | null): bool
 
 /** Extract SKU from a line item description like "SC-5068 – Car-motor test-bench" or "PT1172G25 – G25 Compound..." */
 export function extractSku(description: string): string {
-  // Split only on em dash (–) or a hyphen surrounded by spaces ( - ), not on hyphens within SKUs like SC-5068
-  return description.split(/\s*–\s*|\s+-\s+/)[0]?.trim() || ''
+  // Shared reader (src/lib/line-sku.ts): splits only on the em dash or a spaced hyphen —
+  // never on hyphens within SKUs like SC-5068 — and strips spreadsheet quote marks.
+  return skuFromLineDescription(description || '')
 }
 
 /**

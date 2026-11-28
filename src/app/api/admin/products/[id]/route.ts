@@ -4,6 +4,7 @@ import { db } from '@/lib/db'
 import { isRuleActive } from '@/lib/site-rules'
 import type { Product } from '../route'
 import { logStockChange } from '@/lib/stock-log'
+import { normalizeSku } from '@/lib/line-sku'
 
 function rowToProduct(row: any): Product {
   return {
@@ -190,7 +191,7 @@ export async function PUT(
       body.price != null ? body.price : null,
       body.compareAtPrice != null ? body.compareAtPrice : null,
       body.costPerItem != null ? body.costPerItem : null,
-      body.sku ?? null,
+      typeof body.sku === 'string' ? normalizeSku(body.sku) : (body.sku ?? null), // strips spreadsheet quotes
       body.barcode ?? null,
       body.brand ?? null,
       body.productType ?? null,
