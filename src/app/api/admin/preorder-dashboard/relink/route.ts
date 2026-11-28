@@ -19,6 +19,11 @@ export async function POST(request: Request) {
   try {
     const body = await request.json()
     const { fromDocId, fromDocNumber, toDocId, toDocNumber } = body || {}
+    // Optional: only cards for these SKUs move. Used when part of a Quote is sent to an
+    // Invoice (Orders → Send Items to Invoice…) — the Quote stays open for the rest.
+    const skuFilter: Set<string> | null = Array.isArray(body?.skus) && body.skus.length > 0
+      ? new Set(body.skus.map((s: any) => String(s || '').trim().toLowerCase()).filter(Boolean))
+      : null
     if (!toDocId || !toDocNumber) {
       return NextResponse.json({ error: 'toDocId and toDocNumber are required' }, { status: 400 })
     }
@@ -38,6 +43,7 @@ export async function POST(request: Request) {
     const relinked: { itemId: string; sku: string; customerId: string; name: string }[] = []
 
     const updated = items.map((item) => {
+      if (skuFilter && !skuFilter.has(String(item.sku || '').trim().toLowerCase())) return item
       const customers = (item.customers || []) as any[]
       if (!customers.some(matches)) return item
       return {

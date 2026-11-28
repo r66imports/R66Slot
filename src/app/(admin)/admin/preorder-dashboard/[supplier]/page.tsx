@@ -353,7 +353,9 @@ function SendToDropdown({ customer, form, unitPrice, onLinked }: {
       if(!d) return
       // Either identifier is enough — same rule as the server sweep.
       const mine=(!!d.fromDocId&&customer.linkedDocId===d.fromDocId)||(!!d.fromDocNumber&&customer.linkedDocNumber===d.fromDocNumber)
-      if(mine&&d.toDocNumber!==customer.linkedDocNumber){setLinkedDocNumber(d.toDocNumber);onLinked(d.toDocNumber,d.toDocId)}
+      // A partial send (Orders → Quote → Send Items to Invoice…) names the SKUs that moved.
+      const skuOk=!Array.isArray(d.skus)||d.skus.length===0||d.skus.some((x:any)=>String(x||'').trim().toLowerCase()===String(form.sku||'').trim().toLowerCase())
+      if(mine&&skuOk&&d.toDocNumber!==customer.linkedDocNumber){setLinkedDocNumber(d.toDocNumber);onLinked(d.toDocNumber,d.toDocId)}
     }
     const h=(e:Event)=>apply((e as CustomEvent).detail)
     // A conversion made in another tab — the Orders page, or a second dashboard window —
@@ -1280,7 +1282,9 @@ export default function SupplierPreOrderPage() {
   useEffect(() => {
     const apply = (d: any) => {
       if (!d?.toDocNumber) return
+      const skus: string[] | null = Array.isArray(d.skus) && d.skus.length > 0 ? d.skus.map((x: any) => String(x || '').trim().toLowerCase()) : null
       setItems((prev) => prev.map((it) => {
+        if (skus && !skus.includes(String(it.sku || '').trim().toLowerCase())) return it
         const customers = (it.customers || []) as any[]
         let changed = false
         const next = customers.map((c: any) => {

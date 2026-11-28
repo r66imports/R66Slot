@@ -9,7 +9,7 @@ import { useColumnResize } from '@/hooks/use-column-resize'
 import { useAnchoredMenu } from '@/hooks/use-anchored-menu'
 import {
   settledAmount, balanceDue as calcBalanceDue, overpaymentFor,
-  depositAsSettled, paymentWarnings,
+  depositAsSettled, paymentWarnings, documentTotal,
 } from '@/lib/payment-math'
 import { tagPaymentsFromQuote, mergeQuoteRefs, quoteDepositNote } from '@/lib/quote-merge'
 import { useAdminAuth } from '@/lib/admin-auth-context'
@@ -3351,19 +3351,26 @@ function SendToInvoiceModal({
 // Pick individual SKUs off a Sales Order, choose how many of each, and send just those to a
 // new or open invoice. What is sent comes off the Sales Order; the rest stays on it.
 
+// Also used for Quotes ("Send Items to Invoice…" on a Quote). A Quote holds no stock, but it can
+// hold a deposit: the deposit is split by the value of the lines — the share for the lines that
+// go travels to the invoice, the rest stays on the Quote against the lines still on it.
 function SendSOItemsModal({
-  so, openInvoices, onSend, onClose, busy,
+  so, openInvoices, onSend, onClose, busy, docLabel = 'Sales Order', depositOnDoc = 0,
 }: {
   so: OrderDocument
   openInvoices: OrderDocument[]
-  onSend: (picks: Record<string, number>, target: OrderDocument | null) => void
+  onSend: (picks: Record<string, number>, target: OrderDocument | null, depositMove: number) => void
   onClose: () => void
   busy: boolean
+  docLabel?: 'Sales Order' | 'Quote'
+  /** Money already received on the document (amountPaid + creditApplied). Quotes only. */
+  depositOnDoc?: number
 }) {
   const lines = (so.lineItems || []).filter((li) => (li.qty || 0) > 0)
   const [checked, setChecked] = useState<Record<string, boolean>>({})
   const [qtys, setQtys] = useState<Record<string, number>>(() => Object.fromEntries(lines.map((li) => [li.id, li.qty])))
   const [targetId, setTargetId] = useState<string>('new')
+  const [depositOverride, setDepositOverride] = useState<string | null>(null)
   const picks: Record<string, number> = {}
   for (const li of lines) {
     const q = Math.floor(qtys[li.id] || 0)
@@ -3372,13 +3379,24 @@ function SendSOItemsModal({
   const pickCount = Object.keys(picks).length
   const pickTotal = lines.reduce((s, li) => s + (picks[li.id] ? lineAmt({ ...li, qty: picks[li.id] }) : 0), 0)
   const allChecked = lines.length > 0 && lines.every((li) => checked[li.id])
+  const docSubtotal = lines.reduce((s, li) => s + lineAmt(li), 0)
+  const sendingEverything = lines.length > 0 && lines.every((li) => picks[li.id] === li.qty)
+  const autoDeposit = depositOnDoc <= 0.005 ? 0
+    : sendingEverything ? depositOnDoc
+    : docSubtotal > 0 ? Math.round(depositOnDoc * pickTotal / docSubtotal * 100) / 100 : 0
+  const parsedOverride = depositOverride === null ? NaN : Number(depositOverride)
+  const depositMove = depositOnDoc <= 0.005 ? 0
+    : sendingEverything ? depositOnDoc
+    : Number.isFinite(parsedOverride) ? Math.max(0, Math.min(depositOnDoc, Math.round(parsedOverride * 100) / 100))
+    : autoDeposit
+  const shortName = docLabel === 'Quote' ? 'Quote' : 'SO'
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col">
         <div className="flex items-center justify-between px-6 py-4 border-b">
           <div>
             <h2 className="text-lg font-bold">Send Items to Invoice</h2>
-            <p className="text-xs text-gray-400 mt-0.5">{so.docNumber} · {so.clientName} — ticked items move to the invoice, the rest stay on the Sales Order</p>
+            <p className="text-xs text-gray-400 mt-0.5">{so.docNumber} · {so.clientName} — ticked items move to the invoice, the rest stay on the {docLabel}</p>
           </div>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-700 text-xl font-bold leading-none">✕</button>
         </div>
@@ -3390,7 +3408,7 @@ function SendSOItemsModal({
                   <input type="checkbox" checked={allChecked} onChange={(e) => setChecked(Object.fromEntries(lines.map((li) => [li.id, e.target.checked])))} />
                 </th>
                 <th className="py-2 text-left">SKU / Description</th>
-                <th className="py-2 text-center w-20">On SO</th>
+                <th className="py-2 text-center w-20">On {shortName}</th>
                 <th className="py-2 text-center w-24">Send</th>
                 <th className="py-2 text-right w-28">Total</th>
               </tr>
@@ -3424,6 +3442,37 @@ function SendSOItemsModal({
             </tbody>
           </table>
 
+          {depositOnDoc > 0.005 && (
+            <div className="rounded-lg border border-yellow-300 bg-yellow-50 px-4 py-3 space-y-2">
+              <div className="flex items-center justify-between text-sm">
+                <span className="font-semibold text-yellow-800">Deposit paid on {so.docNumber}</span>
+                <span className="font-semibold text-yellow-800">{fmtPrice(depositOnDoc)}</span>
+              </div>
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span className="text-gray-700">Goes to the invoice with these items</span>
+                <span className="flex items-center gap-2">
+                  {depositOverride !== null && Math.abs(depositMove - autoDeposit) > 0.005 && (
+                    <button type="button" onClick={() => setDepositOverride(null)} className="text-xs text-indigo-600 hover:underline">auto {fmtPrice(autoDeposit)}</button>
+                  )}
+                  <span className="text-gray-500">R</span>
+                  <input
+                    type="number" min={0} max={depositOnDoc} step={0.01}
+                    value={depositOverride ?? autoDeposit.toFixed(2)}
+                    disabled={pickCount === 0 || sendingEverything}
+                    title={sendingEverything ? 'Every item is going, so the whole deposit goes with them' : undefined}
+                    onChange={(e) => setDepositOverride(e.target.value)}
+                    className="w-28 px-2 py-1 border border-gray-300 rounded text-right disabled:bg-gray-50 disabled:text-gray-300"
+                  />
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-gray-700">Stays on {so.docNumber} for the remaining items</span>
+                <span className="text-gray-800">{fmtPrice(Math.max(0, depositOnDoc - depositMove))}</span>
+              </div>
+              <p className="text-xs text-gray-500">Split by the value of the items: {fmtPrice(pickTotal)} of {fmtPrice(docSubtotal)}. Edit the amount to allocate it differently.</p>
+            </div>
+          )}
+
           <div>
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Send to</p>
             <div className="space-y-2">
@@ -3447,7 +3496,7 @@ function SendSOItemsModal({
           <div className="flex gap-2">
             <button onClick={onClose} className="px-4 py-2 text-sm border border-gray-300 rounded-lg text-gray-600 hover:bg-gray-50">Cancel</button>
             <button
-              onClick={() => onSend(picks, targetId === 'new' ? null : (openInvoices.find((i) => i.id === targetId) || null))}
+              onClick={() => onSend(picks, targetId === 'new' ? null : (openInvoices.find((i) => i.id === targetId) || null), depositMove)}
               disabled={busy || pickCount === 0}
               className="px-4 py-2 text-sm bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
             >
@@ -3631,6 +3680,7 @@ function OrdersPageInner() {
   const [appendingToInvoice, setAppendingToInvoice] = useState(false)
   const [sendSOItems, setSendSOItems] = useState<OrderDocument | null>(null)
   const [sendingSOItems, setSendingSOItems] = useState(false)
+  const [sendQuoteItems, setSendQuoteItems] = useState<OrderDocument | null>(null)
 
   // Partial Sales Order → Invoice. Stock: on a Sales Order that already deducted (stockDeducted
   // true), shrinking its lines makes the server hand those units back, and the invoice then
@@ -3772,6 +3822,189 @@ function OrdersPageInner() {
       const units = moved.reduce((s, li) => s + li.qty, 0)
       flash(`✓ ${units} unit(s) from ${so.docNumber} → ${invNumber}${remaining.length === 0 ? ` (${so.docNumber} empty, archived)` : ''}`, 6000)
       setSendSOItems(null)
+    } catch (e: any) {
+      flash(`Error: ${e?.message || 'unknown'}`)
+    } finally {
+      setSendingSOItems(false)
+    }
+  }
+
+  // Partial Quote → Invoice. Ticked lines (and qtys) leave the Quote for a new or open invoice;
+  // the rest stay on the Quote, which stays open. A Quote holds no stock, so the invoice
+  // deducts as normal (Rule 1 shortfall check applies). Money already paid on the Quote is
+  // split: depositMove (auto = deposit × value sent ÷ Quote subtotal, editable in the modal)
+  // goes to the invoice with the items, the remainder stays on the Quote against what is left.
+  // amountPaid, creditApplied and every payments[] entry are scaled by the same ratio, so both
+  // payment histories still add up to their Amount Paid. Sending every line in full takes the
+  // ordinary Send to Invoice path instead (whole deposit, Quote archived, all cards relinked).
+  // The Quote is changed first; if the invoice step fails it is put back exactly as it was.
+  const handleSendQuoteItemsToInvoice = async (listQuote: OrderDocument, picks: Record<string, number>, target: OrderDocument | null, depositMove: number) => {
+    setSendingSOItems(true)
+    const flash = (msg: string, ms = 8000) => { setSoToInvoiceResult(msg); setTimeout(() => setSoToInvoiceResult(null), ms) }
+    const round2 = (n: number) => Math.round(n * 100) / 100
+    try {
+      const allRaw: any[] = await fetch('/api/admin/orders/documents').then((r) => r.ok ? r.json() : []).catch(() => [])
+      const all = Array.isArray(allRaw) ? allRaw : []
+      const quote: OrderDocument = all.find((d: any) => d.id === listQuote.id) || listQuote
+      const qa = quote as any
+      if (['archived', 'rejected'].includes(quote.status)) { flash(`Error: ${quote.docNumber} is ${quote.status} — nothing has been changed.`); return }
+      const origLines: LineItem[] = quote.lineItems || []
+      const moved: LineItem[] = []
+      const remaining: LineItem[] = []
+      for (const li of origLines) {
+        const want = picks[li.id] || 0
+        if (want > (li.qty || 0)) { flash(`Error: ${quote.docNumber} now has only ${li.qty} of "${li.description}" — nothing has been changed.`); return }
+        if (want > 0) moved.push({ ...li, id: `li_${Date.now()}_${moved.length}_${Math.random().toString(36).slice(2, 6)}`, qty: want })
+        if ((li.qty || 0) - want > 0) remaining.push({ ...li, qty: (li.qty || 0) - want })
+      }
+      if (moved.length === 0) { flash(`Error: none of the picked lines are on ${quote.docNumber} any more — nothing has been changed.`); return }
+
+      // Everything is going: the existing full conversion already carries the whole deposit,
+      // shipping and discount, archives the Quote and relinks every dashboard card (Rule 60).
+      if (remaining.length === 0) {
+        if (target) await handleAppendQuoteToInvoice(quote, target)
+        else await handleConvertQuote(quote, 'invoice')
+        setSendQuoteItems(null)
+        return
+      }
+
+      // ── Split the money ──
+      const paid = qa.amountPaid || 0
+      const credit = qa.creditApplied || 0
+      const deposit = paid + credit
+      const move = deposit > 0.005 ? Math.max(0, Math.min(deposit, round2(depositMove || 0))) : 0
+      const ratio = deposit > 0.005 ? move / deposit : 0
+      const movedPaid = round2(paid * ratio)
+      const movedCredit = round2(credit * ratio)
+      const pays: DocPaymentEntry[] = Array.isArray(qa.payments) ? qa.payments : []
+      const movedPays: DocPaymentEntry[] = pays.map((p) => ({ ...p, amountPaid: round2((p.amountPaid || 0) * ratio), creditApplied: round2((p.creditApplied || 0) * ratio) }))
+      // Rounding: push the odd cent onto the biggest entry so the moved history sums to the
+      // moved total — but only where the history already matched the total to begin with.
+      for (const key of ['amountPaid', 'creditApplied'] as const) {
+        const want = key === 'amountPaid' ? movedPaid : movedCredit
+        const orig = key === 'amountPaid' ? paid : credit
+        const origSum = pays.reduce((s, p) => s + (p[key] || 0), 0)
+        if (movedPays.length === 0 || Math.abs(origSum - orig) > 0.01) continue
+        const diff = round2(want - movedPays.reduce((s, p) => s + (p[key] || 0), 0))
+        if (Math.abs(diff) < 0.005) continue
+        let big = 0
+        movedPays.forEach((p, i) => { if ((p[key] || 0) > (movedPays[big][key] || 0)) big = i })
+        movedPays[big] = { ...movedPays[big], [key]: round2((movedPays[big][key] || 0) + diff) }
+      }
+      const keptPays = pays
+        .map((p, i) => ({ ...p, amountPaid: round2((p.amountPaid || 0) - (movedPays[i].amountPaid || 0)), creditApplied: round2((p.creditApplied || 0) - (movedPays[i].creditApplied || 0)) }))
+        .filter((p, i) => ((pays[i].amountPaid || 0) <= 0.005 && (pays[i].creditApplied || 0) <= 0.005) || (p.amountPaid || 0) > 0.005 || (p.creditApplied || 0) > 0.005)
+      const invPays = tagPaymentsFromQuote(movedPays.filter((p) => (p.amountPaid || 0) > 0.005 || (p.creditApplied || 0) > 0.005), quote.docNumber)
+      const depositNote = move > 0.005 ? quoteDepositNote({ docNumber: quote.docNumber, amountPaid: movedPaid, creditApplied: movedCredit }) : null
+      const invNote = [`Items from ${quote.docNumber}`, depositNote].filter(Boolean).join('\n')
+
+      // ── 1 — take the items (and their share of the deposit) off the Quote ──
+      const quotePatch: Record<string, any> = { lineItems: remaining }
+      const quoteRestore: Record<string, any> = { lineItems: origLines }
+      if (move > 0.005) {
+        Object.assign(quotePatch, { amountPaid: round2(paid - movedPaid), creditApplied: round2(credit - movedCredit), payments: keptPays })
+        Object.assign(quoteRestore, { amountPaid: paid, creditApplied: credit, payments: pays })
+      }
+      // A deposit-mode Quote's depositPaid is the deposit DUE — keep it in step with what is left.
+      const qPct = qa.depositPct || 0
+      if ((qa.depositMode || qa.preOrderDeposit) && qPct > 0) {
+        quotePatch.depositPaid = round2(documentTotal({ ...qa, lineItems: remaining }) * qPct / 100)
+        quoteRestore.depositPaid = qa.depositPaid || 0
+      }
+      const patchQuote = (body: Record<string, any>) => fetch(`/api/admin/orders/documents/${quote.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      const qRes = await patchQuote(quotePatch)
+      if (!qRes.ok) { const e = await qRes.json().catch(() => ({})); flash(`Error: ${e.error || qRes.status} — nothing has been changed.`); return }
+      const updatedQuote = await qRes.json()
+      setDocuments((prev) => prev.map((d) => d.id === updatedQuote.id ? updatedQuote : d))
+
+      // ── 2 — put them on the invoice ──
+      let invRes: Response
+      let invNumber: string
+      let freshTarget: any = null
+      if (target) {
+        freshTarget = all.find((d: any) => d.id === target.id) || target
+        invNumber = freshTarget.docNumber
+        const patchBody: Record<string, any> = { appendLineItems: moved }
+        const pct = freshTarget.depositPct || 0
+        if (freshTarget.preOrderDeposit && pct > 0) {
+          patchBody.depositPaid = round2(documentTotal({ ...freshTarget, lineItems: [...(freshTarget.lineItems || []), ...moved] }) * pct / 100)
+        }
+        patchBody.notes = [freshTarget.notes, invNote].filter(Boolean).join('\n')
+        if (move > 0.005) {
+          patchBody.amountPaid = round2((freshTarget.amountPaid || 0) + movedPaid)
+          patchBody.creditApplied = round2((freshTarget.creditApplied || 0) + movedCredit)
+          patchBody.payments = [...(freshTarget.payments || []), ...invPays]
+        }
+        patchBody.sourceQuoteNumber = mergeQuoteRefs(freshTarget.sourceQuoteNumber, quote.docNumber)
+        if (!freshTarget.bankAccountId && qa.bankAccountId) patchBody.bankAccountId = qa.bankAccountId
+        invRes = await fetch(`/api/admin/orders/documents/${target.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patchBody) })
+      } else {
+        const nums = all
+          .filter((d: any) => d.type === 'invoice')
+          .map((d: any) => { const m = /^INV(\d+)$/.exec(d.docNumber || ''); return m ? parseInt(m[1], 10) : 0 })
+          .filter((n: number) => n > 0)
+        invNumber = `INV${String((nums.length > 0 ? Math.max(...nums) : 25) + 1).padStart(4, '0')}`
+        invRes = await fetch('/api/admin/orders/documents', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            type: 'invoice',
+            docNumber: invNumber,
+            date: new Date().toISOString().split('T')[0],
+            clientName: quote.clientName || 'Unknown',
+            clientEmail: quote.clientEmail || '',
+            clientPhone: quote.clientPhone || '',
+            clientAddress: quote.clientAddress || '',
+            lineItems: moved,
+            notes: invNote,
+            terms: quote.terms || '',
+            status: 'draft',
+            depositMode: false,
+            // The Quote's discount % applies to these lines too; shipping stays on the Quote
+            // with the rest of the order.
+            discountPct: qa.discountPct || 0,
+            sourceQuoteNumber: quote.docNumber,
+            bankAccountId: qa.bankAccountId || '',
+            amountPaid: movedPaid,
+            creditApplied: movedCredit,
+            payments: invPays,
+          }),
+        })
+      }
+
+      const invOk = invRes.ok
+      const inv = invOk ? await invRes.json().catch(() => null) : null
+      const expected = (freshTarget?.lineItems?.length || 0) + moved.length
+      if (!invOk || !inv?.id || (inv.lineItems || []).length < expected) {
+        const e = invOk ? {} : await invRes.json().catch(() => ({}))
+        const back = await patchQuote(quoteRestore)
+        if (back.ok) { const b = await back.json(); setDocuments((prev) => prev.map((d) => d.id === b.id ? b : d)) }
+        flash(back.ok
+          ? `Error: ${(e as any).error || `${invNumber} did not accept the items`} — ${quote.docNumber} has been restored, nothing lost.`
+          : `Error: ${(e as any).error || invRes.status} — AND ${quote.docNumber} could not be restored. Check ${quote.docNumber} lines and payments.`, 15000)
+        return
+      }
+      setDocuments((prev) => target ? prev.map((d) => d.id === inv.id ? inv : d) : [inv, ...prev])
+
+      // ── 3 — record the Invoice on the Quote ("INV:" under its doc #) ──
+      const linkedInvoiceNumber = mergeQuoteRefs(qa.linkedInvoiceNumber, invNumber)
+      const ar = await patchQuote({ linkedInvoiceNumber })
+      if (ar.ok) setDocuments((prev) => prev.map((d) => d.id === quote.id ? { ...d, linkedInvoiceNumber } as any : d))
+
+      // Rule 60 — Pre-Order Dashboard cards follow only the SKUs that left the Quote in full;
+      // the Quote is still open, so cards for what remains keep its number.
+      const goneSkus = Array.from(new Set(origLines
+        .filter((li) => (picks[li.id] || 0) >= (li.qty || 0))
+        .map((li) => splitSkuTitle(li.description).sku)
+        .filter(Boolean)))
+      if (goneSkus.length > 0) {
+        const relink = { fromDocId: quote.id, fromDocNumber: quote.docNumber, toDocId: inv.id, toDocNumber: invNumber, skus: goneSkus }
+        await fetch('/api/admin/preorder-dashboard/relink', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(relink) }).catch(() => {})
+        try { localStorage.setItem('preorder-doc-relinked', JSON.stringify({ ...relink, t: Date.now() })) } catch {}
+      }
+
+      const units = moved.reduce((s, li) => s + li.qty, 0)
+      flash(`✓ ${units} unit(s) from ${quote.docNumber} → ${invNumber}${move > 0.005 ? ` with ${fmtPrice(move)} deposit (${fmtPrice(round2(deposit - move))} stays on ${quote.docNumber})` : ''}`, 8000)
+      setSendQuoteItems(null)
     } catch (e: any) {
       flash(`Error: ${e?.message || 'unknown'}`)
     } finally {
@@ -5516,7 +5749,7 @@ function OrdersPageInner() {
                           {(doc as any).sourceSalesOrderNumber && (
                             <div className="text-xs font-bold text-gray-400 mt-0.5">SO: {(doc as any).sourceSalesOrderNumber}</div>
                           )}
-                          {(doc as any).linkedInvoiceNumber && doc.type === 'salesorder' && (
+                          {(doc as any).linkedInvoiceNumber && (doc.type === 'salesorder' || doc.type === 'quote') && (
                             <div className="text-xs font-bold text-gray-400 mt-0.5">INV: {(doc as any).linkedInvoiceNumber}</div>
                           )}
                         </td>
@@ -5638,6 +5871,13 @@ function OrdersPageInner() {
                                 icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" /></svg>,
                                 className: 'text-indigo-600',
                                 onClick: () => setSendToInvoiceQuote(doc),
+                              },
+                              {
+                                label: 'Send Items to Invoice…',
+                                icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h10M4 18h6m8-3v6m-3-3h6" /></svg>,
+                                className: 'text-indigo-600',
+                                disabled: doc.status === 'archived' || doc.status === 'rejected',
+                                onClick: () => setSendQuoteItems(doc),
                               },
                             ] : []),
                             ...(doc.type === 'salesorder' ? [{
@@ -5885,6 +6125,21 @@ function OrdersPageInner() {
           )}
           onSend={(picks, target) => handleSendSOItemsToInvoice(sendSOItems, picks, target)}
           onClose={() => setSendSOItems(null)}
+          busy={sendingSOItems}
+        />
+      )}
+      {sendQuoteItems && (
+        <SendSOItemsModal
+          so={sendQuoteItems}
+          docLabel="Quote"
+          depositOnDoc={((sendQuoteItems as any).amountPaid || 0) + ((sendQuoteItems as any).creditApplied || 0)}
+          openInvoices={documents.filter((d) =>
+            d.type === 'invoice'
+            && !['paid', 'archived'].includes(d.status)
+            && d.clientName.trim().toLowerCase() === sendQuoteItems.clientName.trim().toLowerCase()
+          )}
+          onSend={(picks, target, depositMove) => handleSendQuoteItemsToInvoice(sendQuoteItems, picks, target, depositMove)}
+          onClose={() => setSendQuoteItems(null)}
           busy={sendingSOItems}
         />
       )}
