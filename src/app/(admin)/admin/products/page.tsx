@@ -1199,9 +1199,20 @@ export default function ProductsPage() {
 
       {/* ── Brand / Supplier Grid (default view) ── */}
       {viewMode === 'brands' && (
+        <>
+        <div className="mb-4">
+          <input
+            type="text"
+            placeholder="Search brands…"
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+            className="w-full max-w-sm px-4 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-gray-400"
+          />
+        </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 mb-6">
           {Object.entries(brandGroups.groups)
             .sort(([a], [b]) => a.localeCompare(b))
+            .filter(([name]) => !searchQuery || name.toLowerCase().includes(searchQuery.toLowerCase()))
             .map(([name, count]) => (
               <button
                 key={name}
@@ -1232,6 +1243,7 @@ export default function ProductsPage() {
             </button>
           )}
         </div>
+        </>
       )}
 
       {/* ── Product List (shown when a brand is selected) ── */}
