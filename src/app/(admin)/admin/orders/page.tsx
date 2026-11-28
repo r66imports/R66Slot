@@ -13,6 +13,7 @@ import {
 } from '@/lib/payment-math'
 import { tagPaymentsFromQuote, mergeQuoteRefs, quoteDepositNote } from '@/lib/quote-merge'
 import { useAdminAuth } from '@/lib/admin-auth-context'
+import { lineSku, normalizeSku, sameSku, skuFromLineDescription } from '@/lib/line-sku'
 
 // ─── Service types ────────────────────────────────────────────────────────────
 const SERVICE_TYPES = [
@@ -51,6 +52,8 @@ type Tab = 'backorders' | 'quotes' | 'salesorders' | 'invoices'
 interface LineItem {
   id: string
   description: string
+  /** Product code, set when a product is picked; cleared when the description is retyped. */
+  sku?: string
   qty: number
   unitPrice: number
   discountPct?: number
@@ -1099,7 +1102,8 @@ function SkuLineInput({ value, onChange, products, onSelectProduct, isQuote = fa
         value={value}
         onChange={(e) => { onChange(e.target.value); setSearchQ(e.target.value); openDropdown(); setBlockMsg(null) }}
         onFocus={() => {
-          const skuPart = value.split(/\s*[–\-]\s*/)[0] || ''
+          // Shared reader — splits on the "SKU – Title" em-dash, never a hyphen inside the SKU
+          const skuPart = skuFromLineDescription(value)
           setSearchQ(skuPart)
           openDropdown()
         }}
@@ -1340,10 +1344,11 @@ function CreateDocumentModal({
   useEffect(() => {
     if (modalProducts.length === 0) return
     setLineItems((prev) => prev.map((li) => {
-      // Description format is "SKU – title" — extract SKU before the dash
-      const sku = li.description.split(/\s*[–\-]\s*/)[0]?.trim()
+      // Line's own sku, else "SKU – title" via the shared reader (src/lib/line-sku.ts): never
+      // splits on a hyphen inside the SKU (SC-5068, RS-XXX) and ignores quote marks.
+      const sku = lineSku(li)
       if (!sku) return li
-      const prod = modalProducts.find((p) => p.sku && p.sku.toLowerCase() === sku.toLowerCase())
+      const prod = modalProducts.find((p) => sameSku(p.sku, sku))
       if (!prod) return li
       // These three are REFERENCE prices behind the chips, not money: unitPrice is
       // what the client is actually charged and is never touched here. They used to
@@ -2027,7 +2032,7 @@ function CreateDocumentModal({
                         <>
                           <td className="px-2 py-2 font-mono text-xs text-indigo-600 whitespace-nowrap align-top pt-3">{liSku || <span className="text-gray-300">—</span>}</td>
                           <td className="px-2 py-1">
-                            <SkuLineInput value={li.description} onChange={(v) => updateLine(li.id, 'description', v)} products={modalProducts} isQuote={isQuote} onSelectProduct={(sku, title, price, costPerItem, preOrderPrice, stockQty) => { updateLine(li.id, 'description', sku ? `${sku} – ${title}` : title); const autoPrice = priceMode === 'cost' ? (costPerItem || price) : priceMode === 'preorder' ? (preOrderPrice > 0 ? preOrderPrice : price) : price; updateLine(li.id, 'unitPrice', autoPrice); if (preOrderPrice > 0) updateLine(li.id, '_preOrderPrice', preOrderPrice); updateLine(li.id, '_retailPrice', price); updateLine(li.id, '_costPrice', costPerItem); if (sku) updateLine(li.id, '_stockQty', stockQty) }} />
+                            <SkuLineInput value={li.description} onChange={(v) => { updateLine(li.id, 'description', v); updateLine(li.id, 'sku', '') }} products={modalProducts} isQuote={isQuote} onSelectProduct={(sku, title, price, costPerItem, preOrderPrice, stockQty) => { updateLine(li.id, 'description', sku ? `${sku} – ${title}` : title); updateLine(li.id, 'sku', normalizeSku(sku)); const autoPrice = priceMode === 'cost' ? (costPerItem || price) : priceMode === 'preorder' ? (preOrderPrice > 0 ? preOrderPrice : price) : price; updateLine(li.id, 'unitPrice', autoPrice); if (preOrderPrice > 0) updateLine(li.id, '_preOrderPrice', preOrderPrice); updateLine(li.id, '_retailPrice', price); updateLine(li.id, '_costPrice', costPerItem); if (sku) updateLine(li.id, '_stockQty', stockQty) }} />
                             {(li._retailPrice || li._costPrice || li._preOrderPrice) && (
                               <div className="flex gap-1 mt-1 flex-wrap">
                                 {li._retailPrice ? <button type="button" onClick={() => updateLine(li.id, 'unitPrice', li._retailPrice!)} className={`text-xs px-1.5 py-0.5 rounded font-medium border transition-colors ${li.unitPrice === li._retailPrice ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-500 border-gray-300 hover:border-indigo-400'}`}>Retail R{li._retailPrice.toFixed(2)}</button> : null}
@@ -3671,6 +3676,10 @@ function OrdersPageInner() {
   const [packingListResult, setPackingListResult] = useState<string | null>(null)
   const [driveUploading, setDriveUploading] = useState<string | null>(null) // doc.id being uploaded
   const [soToInvoiceResult, setSoToInvoiceResult] = useState<string | null>(null)
+  const [stickyError, setStickyError] = useState<string | null>(null)
+  useEffect(() => {
+    if (soToInvoiceResult && soToInvoiceResult.startsWith('Error')) setStickyError(soToInvoiceResult)
+  }, [soToInvoiceResult])
   const [inventoryMsg, setInventoryMsg] = useState<string | null>(null)
   const [paymentModal, setPaymentModal] = useState<OrderDocument | null>(null)
   const [clientCreditBalance, setClientCreditBalance] = useState(0)
@@ -4846,8 +4855,8 @@ function OrdersPageInner() {
     .reduce((s, d) => s + docRevenue(d), 0)
   const plCogs = paidInvoices.reduce((s, doc) =>
     s + doc.lineItems.reduce((ls, li) => {
-      const sku = li.description.split(' – ')[0].trim()
-      const prod = plProducts.find((p) => p.sku.trim().toLowerCase() === sku.toLowerCase())
+      const sku = lineSku(li)
+      const prod = plProducts.find((p) => sameSku(p.sku, sku))
       return ls + li.qty * (prod?.costPerItem || 0)
     }, 0)
   , 0)
@@ -4999,6 +5008,16 @@ function OrdersPageInner() {
 
   return (
     <div>
+      {/* A refused send (stock shortfall, server error) used to show only as small red text by
+          the page heading for a few seconds — invisible from a scrolled list or behind a modal,
+          so it read as "nothing happens". Errors now pin here, above every modal, until closed. */}
+      {stickyError && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[90] w-[min(92vw,640px)] rounded-xl border border-red-300 bg-red-50 shadow-2xl px-4 py-3 flex items-start gap-3">
+          <span className="text-red-600 text-lg leading-none mt-0.5">⚠</span>
+          <p className="flex-1 text-sm font-medium text-red-800 whitespace-pre-line">{stickyError}</p>
+          <button onClick={() => setStickyError(null)} className="text-red-400 hover:text-red-700 text-lg font-bold leading-none" aria-label="Close">✕</button>
+        </div>
+      )}
       {/* Header */}
       <div className="flex items-start justify-between mb-6">
         <div>
