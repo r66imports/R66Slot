@@ -46,6 +46,7 @@ export async function POST(request: Request) {
         brand: String(l?.brand || '').trim(),
         qty: Math.floor(Number(l?.qty) || 0),
         price: Math.round((Number(l?.price) || 0) * 100) / 100,
+        currency: String(l?.currency || body.currency || '').trim().toUpperCase(),
         notes: String(l?.notes || '').trim(),
       }))
       .filter((l: any) => l.sku && l.qty > 0)
@@ -94,6 +95,7 @@ export async function POST(request: Request) {
       brand: l.brand || undefined,
       qty: l.qty,
       price: l.price,
+      currency: l.currency || undefined,
       notes: l.notes || undefined,
       source: 'stock-analyser',
       status: 'active',

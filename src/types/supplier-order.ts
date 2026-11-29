@@ -17,6 +17,8 @@ export interface SupplierOrderLine {
   brand?: string
   qty: number
   price: number
+  /** Currency of `price` — the supplier's (EUR, USD …), never assumed ZAR. Older lines lack it. */
+  currency?: string
   // Where it came from
   clientName?: string
   clientEmail?: string

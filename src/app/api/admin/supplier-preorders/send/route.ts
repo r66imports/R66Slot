@@ -107,6 +107,7 @@ export async function POST(request: Request) {
           // The supplier order carries what WE pay, in the supplier's currency —
           // not the client's ZAR estimate.
           price: line.wholesalePrice,
+          currency: (line.currency || order.currency || '').toUpperCase() || undefined,
           clientName: order.clientName || undefined,
           clientEmail: order.clientEmail || undefined,
           clientPhone: order.clientPhone || undefined,

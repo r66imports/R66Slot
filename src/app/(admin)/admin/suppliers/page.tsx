@@ -54,6 +54,8 @@ interface Backorder {
   brand: string
   qty: number
   price: number
+  /** Resolved currency of price — line's own, else the supplier contact's. null = Rand. */
+  currency?: string | null
   supplierName?: string
   supplierId?: string
   supplierOrderRef?: string
@@ -79,6 +81,7 @@ interface SupplierOrderLine {
   brand?: string
   qty: number
   price: number
+  currency?: string
   clientName?: string
   clientEmail?: string
   clientPhone?: string
@@ -162,6 +165,8 @@ export default function SuppliersNetworkPage() {
   // Supplier order lines live in their own store now. Legacy backorder rows are still merged in
   // below so nothing already on this page disappears before they are cleared out.
   const [supplierOrderLines, setSupplierOrderLines] = useState<SupplierOrderLine[]>([])
+  /** Supplier contact currency, keyed "id:<id>" and "name:<lowercase name>". */
+  const [supplierCurrency, setSupplierCurrency] = useState<Record<string, string>>({})
   const [backordersLoading, setBackordersLoading] = useState(false)
   const [selectedSupplierFilter, setSelectedSupplierFilter] = useState<string>('all')
   const [supplierDropdownOpen, setSupplierDropdownOpen] = useState(false)
@@ -214,12 +219,25 @@ export default function SuppliersNetworkPage() {
   const loadBackorders = useCallback(async () => {
     setBackordersLoading(true)
     try {
-      const [boRes, solRes] = await Promise.all([
+      const [boRes, solRes, contactRes] = await Promise.all([
         fetch('/api/admin/backorders?all=true'),
         fetch('/api/admin/supplier-orders'),
+        fetch('/api/admin/supplier-contacts'),
       ])
       if (boRes.ok) setBackorders(await boRes.json())
       if (solRes.ok) setSupplierOrderLines(await solRes.json())
+      if (contactRes.ok) {
+        const data = await contactRes.json()
+        const list: any[] = Array.isArray(data) ? data : data.contacts || data.suppliers || []
+        const map: Record<string, string> = {}
+        for (const c of list) {
+          const cur = String(c.preferredCurrency || '').toUpperCase()
+          if (!cur) continue
+          if (c.id) map[`id:${c.id}`] = cur
+          if (c.name) map[`name:${String(c.name).trim().toLowerCase()}`] = cur
+        }
+        setSupplierCurrency(map)
+      }
     } catch (e) {
       console.error('Failed to load supplier orders', e)
     } finally {
@@ -317,8 +335,25 @@ export default function SuppliersNetworkPage() {
   // ─── Order Sheet Helpers ───────────────────────────────────────────────
 
   // Supplier order lines rendered through the same row shape as legacy backorder rows.
+  // A line's own currency wins. Lines saved before currency was stored:
+  // client pre order sends and the Stock Purchase Analyser always carry the
+  // supplier's WHOLESALE price, so they take the supplier contact's currency.
+  // Quote pushes carry a Rand cost/unit price and must stay Rand.
+  const lineCurrency = (l: SupplierOrderLine): string | null => {
+    if (l.currency) return l.currency.toUpperCase()
+    const src = l.source || ''
+    const wholesale = src.startsWith('supplier-preorder:') || src === 'stock-analyser'
+    if (wholesale) {
+      const cur =
+        (l.supplierId && supplierCurrency[`id:${l.supplierId}`]) ||
+        supplierCurrency[`name:${(l.supplierName || '').trim().toLowerCase()}`]
+      if (cur) return cur
+    }
+    return parseCurrency(l.notes) || null
+  }
   const orderLines: Backorder[] = supplierOrderLines.map((l) => ({
     ...EMPTY_ROW,
+    currency: lineCurrency(l),
     id: l.id,
     clientName: l.clientName || '',
     clientEmail: l.clientEmail || '',
@@ -379,7 +414,12 @@ export default function SuppliersNetworkPage() {
     )
 
   const totalQty = filteredBackorders.reduce((sum, b) => sum + b.qty, 0)
-  const totalValue = filteredBackorders.reduce((sum, b) => sum + b.qty * b.price, 0)
+  // Totalled per currency — adding euros to rand gives a meaningless number.
+  const totalsByCurrency = filteredBackorders.reduce<Record<string, number>>((acc, b) => {
+    const cur = rowCurrency(b) || 'ZAR'
+    acc[cur] = (acc[cur] || 0) + b.qty * b.price
+    return acc
+  }, {})
 
   function handlePrint() {
     window.print()
@@ -1035,7 +1075,11 @@ export default function SuppliersNetworkPage() {
                     <div className="text-right">
                       <p className="text-xs text-gray-500">Total Value</p>
                       <p className="text-lg font-bold text-gray-900">
-                        R {totalValue.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')}
+                        {Object.entries(totalsByCurrency).length === 0
+                          ? fmtPrice(0, null)
+                          : Object.entries(totalsByCurrency)
+                              .map(([cur, v]) => fmtPrice(v, cur))
+                              .join(' · ')}
                       </p>
                     </div>
                   </div>
@@ -1453,6 +1497,11 @@ function parseCurrency(notes?: string): string | null {
   return m ? m[1] : null
 }
 
+/** A row's currency: resolved on the line, else an "EUR " notes prefix (legacy backorder rows). */
+function rowCurrency(b: Backorder): string | null {
+  return b.currency || parseCurrency(b.notes)
+}
+
 function fmtPrice(price: number, currency: string | null): string {
   const label = currency && currency !== 'ZAR' ? currency : 'R'
   return `${label} ${price.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')}`
@@ -1464,7 +1513,7 @@ function BackorderTable({
   backorders: Backorder[]
 }) {
   const subtotalQty = backorders.reduce((s, b) => s + b.qty, 0)
-  const currencies = Array.from(new Set(backorders.map(b => parseCurrency(b.notes))))
+  const currencies = Array.from(new Set(backorders.map(b => rowCurrency(b))))
   const singleCurrency = currencies.length === 1 ? currencies[0] : null
   const subtotalValue = backorders.reduce((s, b) => s + b.qty * b.price, 0)
 
@@ -1486,7 +1535,7 @@ function BackorderTable({
           </thead>
           <tbody>
             {backorders.map((b, i) => {
-              const cur = parseCurrency(b.notes)
+              const cur = rowCurrency(b)
               return (
                 <tr key={b.id} className={`border-b border-gray-50 ${i % 2 === 0 ? '' : 'bg-gray-50/50'}`}>
                   <td className="px-5 py-3 text-xs text-gray-400">{i + 1}</td>

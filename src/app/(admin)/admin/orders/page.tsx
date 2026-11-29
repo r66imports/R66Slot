@@ -1653,6 +1653,8 @@ function CreateDocumentModal({
                   description: li.description,
                   qty: li.qty,
                   price: li._costPrice || li.unitPrice,
+                  // Quote cost/unit price is Rand — stamped so it is never read as the supplier's currency.
+                  currency: 'ZAR',
                 }
               }),
             }),
@@ -5910,6 +5912,12 @@ function OrdersPageInner() {
                               className: 'text-indigo-600',
                               disabled: doc.status === 'archived',
                               onClick: () => setSendSOItems(doc),
+                            }, {
+                              label: (doc as any).sentToPackingList ? '✓ Sent to Packing List' : 'Send to Packing List',
+                              icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8l1 12h12L19 8" /></svg>,
+                              className: (doc as any).sentToPackingList ? 'text-gray-400' : 'text-blue-600',
+                              disabled: !!(doc as any).sentToPackingList,
+                              onClick: () => { if (!(doc as any).sentToPackingList) handleSendToPackingList(doc) },
                             }] : []),
                             ...(doc.type === 'invoice' ? [{
                               label: (doc as any).sentToPackingList ? '✓ Sent to Packing List' : 'Send to Packing List',

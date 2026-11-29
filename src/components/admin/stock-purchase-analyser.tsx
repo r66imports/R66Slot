@@ -474,7 +474,7 @@ export default function StockPurchaseAnalyser({
           mode: sendMode,
           supplierOrderRef: sendMode === 'existing' ? sendRef : undefined,
           supplierOrderName: sendMode === 'new' ? sendName : undefined,
-          lines: rows.map((r) => ({ sku: r.sku, description: r.description, brand: r.brand, qty: r.qty, price: r.unit, notes: r.notes })),
+          lines: rows.map((r) => ({ sku: r.sku, description: r.description, brand: r.brand, qty: r.qty, price: r.unit, currency: r.currency, notes: r.notes })),
           preOrderIds: s.orders.map((o) => o.id),
           markOrdered,
         }),
