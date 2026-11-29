@@ -230,9 +230,62 @@ export default function StockPurchaseAnalyser({
   )
 
   const defaultQty = useCallback(
-    (l: DemandLine) => (deductStock ? l.need : l.requested),
+    (l: DemandLine) => (deductStock ? l.need : l.requested + l.sold),
     [deductStock]
   )
+
+  /** One unit of a line in the MOQ's terms — cost in the MOQ currency, or 1 for a units MOQ. */
+  const unitStep = useCallback(
+    (s: SupplierResult, wholesale: number, currency: string) =>
+      !s.moq ? 0 : s.moq.basis === 'units' ? 1 : convert(wholesale, currency, s.moq.currency),
+    [convert]
+  )
+
+  /**
+   * MOQ is the minimum AND the ceiling (user, 28 Nov 2026): an order that
+   * would go over it is trimmed to fit. Client requests are kept first; best
+   * sellers share what budget is left in proportion to their need, and any
+   * remainder goes one unit at a time to the top sellers. Lines with no cost
+   * cannot be measured, so they keep their full qty (and are flagged).
+   */
+  const fitted = useMemo(() => {
+    const out: Record<string, Record<string, number>> = {}
+    if (!analysis) return out
+    for (const s of analysis.suppliers) {
+      if (!s.moq || s.moq.amount <= 0) continue
+      const map: Record<string, number> = {}
+      let budget = s.moq.amount
+      const items = s.lines
+        .map((l) => ({ sku: l.sku, need: defaultQty(l), unit: unitStep(s, l.wholesale, l.currency), client: l.clients.length > 0 }))
+        .filter((it) => it.need > 0)
+      for (const it of items) if (!(it.unit > 0)) map[it.sku] = it.need
+      for (const group of [items.filter((i) => i.client && i.unit > 0), items.filter((i) => !i.client && i.unit > 0)]) {
+        const total = group.reduce((n, i) => n + i.need * i.unit, 0)
+        if (total <= budget + 0.0001) {
+          for (const i of group) map[i.sku] = i.need
+          budget -= total
+          continue
+        }
+        const f = budget > 0 && total > 0 ? budget / total : 0
+        for (const i of group) {
+          map[i.sku] = Math.floor(i.need * f)
+          budget -= map[i.sku] * i.unit
+        }
+        for (let changed = true; changed; ) {
+          changed = false
+          for (const i of group) {
+            if (map[i.sku] < i.need && i.unit <= budget + 0.0001) {
+              map[i.sku]++
+              budget -= i.unit
+              changed = true
+            }
+          }
+        }
+      }
+      out[keyOf(s)] = map
+    }
+    return out
+  }, [analysis, defaultQty, unitStep])
 
   /**
    * Per-unit profit if sold at Retail less discountPct. Retail = shelf price,
@@ -253,9 +306,11 @@ export default function StockPurchaseAnalyser({
   const orderQty = useCallback(
     (s: SupplierResult, l: DemandLine) => {
       const e = qtyEdits[keyOf(s)]?.[l.sku]
-      return e !== undefined ? e : defaultQty(l)
+      if (e !== undefined) return e
+      const f = fitted[keyOf(s)]?.[l.sku]
+      return f !== undefined ? f : defaultQty(l)
     },
-    [qtyEdits, defaultQty]
+    [qtyEdits, fitted, defaultQty]
   )
 
   /** Totals for one supplier: cost in its own currency, progress in the MOQ's terms. */
@@ -296,7 +351,22 @@ export default function StockPurchaseAnalyser({
       const progress = s.moq ? (s.moq.basis === 'value' ? totalCost : totalUnits) : 0
       const demandProgress = s.moq ? (s.moq.basis === 'value' ? demandCost : demandUnits) : 0
       const shortfall = s.moq ? Math.max(0, s.moq.amount - progress) : 0
+      const overBy = s.moq ? Math.max(0, progress - s.moq.amount) : 0
+      const over = overBy > 0.005
+      // Met once nothing else fits in the gap — the order can rarely land on the exact cent.
+      const fits = (w: number, c: string) => {
+        const st = unitStep(s, w, c)
+        return st > 0 && st <= shortfall + 0.0001
+      }
+      const met =
+        !!s.moq &&
+        !over &&
+        (shortfall <= 0.0001 ||
+          !(s.lines.some((l) => fits(l.wholesale, l.currency)) || s.candidates.some((c) => fits(c.wholesale, c.currency))))
       return {
+        overBy,
+        over,
+        met,
         moqCur,
         demandCost,
         demandUnits,
@@ -316,7 +386,7 @@ export default function StockPurchaseAnalyser({
         noProfit,
       }
     },
-    [topups, orderQty, convert, unitProfit]
+    [topups, orderQty, convert, unitProfit, unitStep]
   )
 
   /** Suggest top-ups: one of each sold-out SKU, best sellers first, until the MOQ is met. */
@@ -329,20 +399,42 @@ export default function StockPurchaseAnalyser({
       const base = totalsFor(s, {})
       let short = base.shortfall
       const map: Record<string, number> = {}
-      for (let round = 0; round < 10 && short > 0.0001; round++) {
+      // Never past the MOQ — a top-up is added only when it still fits the gap.
+      for (let round = 0, added = true; round < 50 && added && short > 0.0001; round++) {
+        added = false
         for (const c of s.candidates) {
-          if (short <= 0.0001) break
-          const step =
-            s.moq.basis === 'value' ? convert(c.wholesale, c.currency, s.moq.currency) : 1
-          if (step <= 0) continue
+          const step = unitStep(s, c.wholesale, c.currency)
+          if (step <= 0 || step > short + 0.0001) continue
           map[c.sku] = (map[c.sku] || 0) + 1
           short -= step
+          added = true
         }
       }
       setTopups((t) => ({ ...t, [keyOf(s)]: map }))
     },
-    [totalsFor, convert]
+    [totalsFor, unitStep]
   )
+
+  /**
+   * Fit to MOQ: drop hand edits so the trimmed allocation applies, then refill
+   * top-ups once that render has landed (autoFill must see the new quantities).
+   */
+  const [refit, setRefit] = useState<string[]>([])
+  const fitToMoq = (s: SupplierResult) => {
+    const k = keyOf(s)
+    setQtyEdits((m) => {
+      const { [k]: _drop, ...rest } = m
+      return rest
+    })
+    setTopups((m) => ({ ...m, [k]: {} }))
+    setRefit([k])
+  }
+  useEffect(() => {
+    if (!analysis || refit.length === 0) return
+    for (const s of analysis.suppliers) if (refit.includes(keyOf(s))) autoFill(s)
+    setRefit([])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refit])
 
   /** Runs the analysis for the chosen data source. `over` lets a caller run before state settles. */
   const run = useCallback(
@@ -411,7 +503,7 @@ export default function StockPurchaseAnalyser({
       profit += t.profit
       if (s.moq) {
         withMoq++
-        if (t.shortfall <= 0.0001) met++
+        if (t.met) met++
       }
     }
     return { zar, revenue, profit, met, withMoq }
@@ -776,7 +868,15 @@ export default function StockPurchaseAnalyser({
                   {grand && grand.withMoq > 0 && ` · MOQ met ${grand.met}/${grand.withMoq}`}
                 </span>
                 <label className="flex items-center gap-2 text-gray-700">
-                  <input type="checkbox" checked={deductStock} onChange={(e) => { setDeductStock(e.target.checked); setQtyEdits({}) }} />
+                  <input
+                    type="checkbox"
+                    checked={deductStock}
+                    onChange={(e) => {
+                      setDeductStock(e.target.checked)
+                      setQtyEdits({})
+                      setRefit(analysis.suppliers.map(keyOf))
+                    }}
+                  />
                   Deduct stock on hand from requests
                 </label>
                 {grand && <span>Goods cost (ex shipping): <strong>{formatZAR(grand.zar)}</strong></span>}
@@ -826,7 +926,7 @@ export default function StockPurchaseAnalyser({
               {analysis.suppliers.map((s) => {
                 const k = keyOf(s)
                 const t = totalsFor(s)
-                const met = s.moq ? t.shortfall <= 0.0001 : false
+                const met = t.met
                 const pct = s.moq && s.moq.amount > 0 ? Math.min(100, (t.progress / s.moq.amount) * 100) : 0
                 const demandPct = s.moq && s.moq.amount > 0 ? Math.min(100, (t.demandProgress / s.moq.amount) * 100) : 0
                 const fmtProgress = (n: number) =>
@@ -847,9 +947,25 @@ export default function StockPurchaseAnalyser({
                         </div>
                         <div className="flex items-center gap-2 text-sm">
                           {s.moq ? (
-                            <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${met ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-700'}`}>
-                              {met ? 'MOQ met' : `Short ${fmtProgress(t.shortfall)}`}
-                            </span>
+                            <>
+                              <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${met ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-700'}`}>
+                                {t.over
+                                  ? `Over MOQ by ${fmtProgress(t.overBy)}`
+                                  : met
+                                    ? 'MOQ met'
+                                    : `Short ${fmtProgress(t.shortfall)}`}
+                              </span>
+                              {(t.over || qtyEdits[k]) && (
+                                <button
+                                  type="button"
+                                  onClick={() => fitToMoq(s)}
+                                  className="text-xs font-semibold px-2 py-0.5 rounded-full border border-gray-400 bg-white hover:bg-gray-50"
+                                  title="Trim the order back to the MOQ: client requests first, then best sellers"
+                                >
+                                  Fit to MOQ
+                                </button>
+                              )}
+                            </>
                           ) : (
                             <span className="text-xs px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">No MOQ set</span>
                           )}
@@ -866,8 +982,8 @@ export default function StockPurchaseAnalyser({
                       {s.moq && (
                         <div>
                           <div className="h-2.5 bg-gray-200 rounded-full overflow-hidden relative">
-                            <div className={`absolute inset-y-0 left-0 ${met ? 'bg-green-300' : 'bg-amber-300'}`} style={{ width: `${pct}%` }} />
-                            <div className={`absolute inset-y-0 left-0 ${met ? 'bg-green-600' : 'bg-amber-600'}`} style={{ width: `${demandPct}%` }} />
+                            <div className={`absolute inset-y-0 left-0 ${t.over ? 'bg-red-300' : met ? 'bg-green-300' : 'bg-amber-300'}`} style={{ width: `${pct}%` }} />
+                            <div className={`absolute inset-y-0 left-0 ${t.over ? 'bg-red-600' : met ? 'bg-green-600' : 'bg-amber-600'}`} style={{ width: `${demandPct}%` }} />
                           </div>
                           <div className="flex justify-between text-xs text-gray-500 mt-1">
                             <span>Clients {fmtProgress(t.demandProgress)} + top-ups {fmtProgress(t.progress - t.demandProgress)}</span>
@@ -1133,11 +1249,17 @@ export default function StockPurchaseAnalyser({
                             {sendNote.text}
                           </div>
                         )}
+                        {t.over && (
+                          <div className="rounded-md px-3 py-2 bg-red-50 text-red-700 border border-red-200">
+                            The order is over the {s.supplierName} MOQ by {fmtProgress(t.overBy)} and cannot be sent. Use Fit to
+                            MOQ or reduce the Order Qty.
+                          </div>
+                        )}
                         <div className="flex gap-2">
                           <button
                             type="button"
                             onClick={() => sendToSupplierOrder(s)}
-                            disabled={sending || (sendMode === 'existing' && !sendRef)}
+                            disabled={sending || t.over || (sendMode === 'existing' && !sendRef)}
                             className="px-4 py-2 font-medium rounded-md bg-gray-900 text-white disabled:opacity-40"
                           >
                             {sending ? 'Sending…' : 'Create Supplier Order'}

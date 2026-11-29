@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import { blobRead, blobWrite, blobAppendArrayItems } from '@/lib/blob-storage'
 import type { SupplierPreOrder, SupplierPreOrderStatus } from '@/types/supplier-preorder'
 import type { SupplierOrderLine } from '@/types/supplier-order'
+import { readMoqs, moqFor } from '@/lib/supplier-moq'
+import { getRates, rateFor } from '@/lib/exchange-rates'
 
 const PREORDERS_KEY = 'data/supplier-preorders.json'
 const SUPPLIER_ORDERS_KEY = 'data/supplier-orders.json'
@@ -52,6 +54,35 @@ export async function POST(request: Request) {
       .filter((l: any) => l.sku && l.qty > 0)
     if (lines.length === 0) {
       return NextResponse.json({ error: 'Nothing to order — every Order Qty is 0' }, { status: 400 })
+    }
+
+    // The MOQ is also the ceiling — an order may not go over it (user, 28 Nov 2026).
+    const moq = moqFor(await readMoqs(), supplierId, supplierName)
+    if (moq && moq.amount > 0) {
+      if (moq.basis === 'units') {
+        const units = lines.reduce((n: number, l: any) => n + l.qty, 0)
+        if (units > moq.amount) {
+          return NextResponse.json(
+            { error: `${units} ${moq.unitLabel || 'units'} is over the ${supplierName} MOQ of ${moq.amount}. Reduce the order to fit.` },
+            { status: 400 }
+          )
+        }
+      } else {
+        const { rates } = await getRates()
+        const to = rateFor(rates, moq.currency)
+        const value = lines.reduce((n: number, l: any) => {
+          const from = rateFor(rates, l.currency || moq.currency)
+          return n + (from && to ? (l.qty * l.price * from) / to : l.qty * l.price)
+        }, 0)
+        if (value > moq.amount + 0.01) {
+          return NextResponse.json(
+            {
+              error: `Order ${moq.currency} ${value.toFixed(2)} is over the ${supplierName} MOQ of ${moq.currency} ${moq.amount.toFixed(2)} by ${(value - moq.amount).toFixed(2)}. Use Fit to MOQ.`,
+            },
+            { status: 400 }
+          )
+        }
+      }
     }
 
     const existingLines = await blobRead<SupplierOrderLine[]>(SUPPLIER_ORDERS_KEY, [])

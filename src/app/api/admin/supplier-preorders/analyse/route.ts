@@ -14,6 +14,7 @@ import {
 import type { CostingAccount, SupplierPreOrder, SupplierPreOrderStatus } from '@/types/supplier-preorder'
 import type { SupplierContact } from '@/app/api/admin/supplier-contacts/route'
 import { lineSku } from '@/lib/line-sku'
+import { MOQ_KEY, readMoqs, moqFor, type MoqRule } from '@/lib/supplier-moq'
 
 /**
  * Stock Purchase Analyser — builds a suggested supplier order from client
@@ -24,7 +25,6 @@ import { lineSku } from '@/lib/line-sku'
  */
 
 const PREORDERS_KEY = 'data/supplier-preorders.json'
-const MOQ_KEY = 'data/supplier-moq.json'
 const DOCS_KEY = 'data/order-documents.json'
 
 /**
@@ -36,34 +36,11 @@ const DOCS_KEY = 'data/order-documents.json'
  */
 type Source = 'preorders' | 'selected' | 'sales' | 'combined'
 
-/** value = wholesale cost must reach `amount` in `currency`; units = total qty must reach `amount`. */
-type MoqRule = {
-  supplierId: string
-  supplierName: string
-  basis: 'value' | 'units'
-  amount: number
-  currency: string
-  /** What a unit is, for the units basis — e.g. "livery cars". */
-  unitLabel?: string
-}
-
-const DEFAULT_MOQS: MoqRule[] = [
-  { supplierId: 'sc-1', supplierName: 'NSR', basis: 'value', amount: 500, currency: 'EUR' },
-  { supplierId: 'sc-1789771657724', supplierName: 'Revo Spares/BRM', basis: 'value', amount: 500, currency: 'EUR' },
-  { supplierId: 'sc-4', supplierName: 'Sideways', basis: 'value', amount: 1000, currency: 'EUR' },
-  { supplierId: 'sc-2', supplierName: 'Revo Slot', basis: 'units', amount: 24, currency: '', unitLabel: 'livery cars' },
-]
-
 /** Still being gathered — not yet placed with the supplier, so still to be bought. */
 const TO_BUY: SupplierPreOrderStatus[] = ['submitted', 'reviewed', 'quoted']
 
 const up = (s: string) => (s || '').trim().toUpperCase()
 const r2 = (n: number) => Math.round(n * 100) / 100
-
-async function readMoqs(): Promise<MoqRule[]> {
-  const saved = await blobRead<MoqRule[] | null>(MOQ_KEY, null)
-  return Array.isArray(saved) ? saved : DEFAULT_MOQS
-}
 
 // GET — MOQ table and the supplier list to pick from.
 export async function GET() {
@@ -387,10 +364,7 @@ export async function POST(request: Request) {
 
     const suppliers = groupList
       .map((g) => {
-        const rule =
-          moqs.find((m) => g.supplierId && m.supplierId === g.supplierId) ||
-          moqs.find((m) => m.supplierName.toLowerCase() === g.supplierName.toLowerCase()) ||
-          null
+        const rule = moqFor(moqs, g.supplierId, g.supplierName)
 
         const lines = [...g.demand.values()].map((d) => {
           const inf = skuInfo[d.sku]

@@ -1646,15 +1646,15 @@ function CreateDocumentModal({
               clientPhone: form.clientPhone,
               quoteNumber: form.docNumber,
               source: 'quote-supplier-order',
+              // Priced server-side at the supplier's wholesale, in the supplier's
+              // currency — never the quote's Rand cost/selling price.
+              priceFrom: 'wholesale',
               lines: lineItems.map(li => {
                 const { sku } = splitSkuTitle(li.description || '')
                 return {
                   sku: sku || '',
                   description: li.description,
                   qty: li.qty,
-                  price: li._costPrice || li.unitPrice,
-                  // Quote cost/unit price is Rand — stamped so it is never read as the supplier's currency.
-                  currency: 'ZAR',
                 }
               }),
             }),

@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { blobRead, blobAppendArrayItems, blobReplaceArrayItem, blobRemoveArrayItem } from '@/lib/blob-storage'
 import type { SupplierOrderLine } from '@/types/supplier-order'
+import type { SupplierContact } from '@/app/api/admin/supplier-contacts/route'
+import { findBySkus } from '@/lib/supplier-catalogue'
 
 const SUPPLIER_ORDERS_KEY = 'data/supplier-orders.json'
 
@@ -61,6 +63,30 @@ export async function POST(request: Request) {
     const incoming: any[] = Array.isArray(body.lines) ? body.lines : [body]
     const usable = incoming.filter((l) => (l?.description || '').trim())
     if (usable.length === 0) return NextResponse.json({ error: 'No lines to add' }, { status: 400 })
+
+    // priceFrom: 'wholesale' — price every line at the supplier's wholesale, in
+    // the supplier's currency (supplier-currency skill). Used by Quote → Supplier
+    // Order: a quote line carries Rand cost/selling prices, which are not what we
+    // pay the supplier. A SKU with no wholesale on file goes on at 0 with a note,
+    // never at a Rand figure.
+    if (body.priceFrom === 'wholesale') {
+      const contacts = await blobRead<SupplierContact[]>('data/supplier-contacts.json', [])
+      const contact =
+        contacts.find((c) => supplierId && c.id === supplierId) ||
+        contacts.find((c) => (c.name || '').trim().toLowerCase() === supplierName.toLowerCase())
+      const supplierCur = String((contact as any)?.preferredCurrency || '').toUpperCase()
+      const skus = usable.map((l) => String(l.sku || '').trim()).filter(Boolean)
+      const merged = skus.length > 0 ? await findBySkus(skus) : new Map()
+      for (const l of usable) {
+        const m = merged.get(String(l.sku || '').trim().toUpperCase())
+        const wholesale = Number(m?.wholesalePrice) || 0
+        l.price = wholesale
+        l.currency = (wholesale > 0 && m?.currency) || supplierCur || 'EUR'
+        if (!(wholesale > 0)) {
+          l.notes = [l.notes, 'No wholesale price on file — price with supplier'].filter(Boolean).join(' · ')
+        }
+      }
+    }
 
     const now = new Date().toISOString()
     const created = usable.map((l, i) =>
