@@ -592,6 +592,14 @@ const DEFAULT_RULES: SiteRule[] = [
     appliesTo: ['Sales Orders', 'Invoices', 'My Account'],
     category: 'Orders',
   },
+  {
+    id: 'stock_purchase_analyser',
+    name: 'Rule 70 — Stock Purchase Analyser: The MOQ Is the Floor AND the Ceiling, Priced in the Supplier Currency',
+    description: `The Stock Purchase Analyser (📊 on Supplier Pre Orders) suggests ONE order per supplier from four data sources: all open Supplier Pre Orders, selected pre orders only, Most Purchased (invoices over a chosen period, top N), or Combined. SOLD means invoices not cancelled, archived included — the same count as Accounting → Profit; service lines are skipped. Order Qty defaults to requested + sold, less stock on hand when "Deduct stock" is ticked. MOQ: each supplier's MOQ (src/lib/supplier-moq.ts, blob data/supplier-moq.json, editable in the analyser) is BOTH the minimum AND the maximum of the order (user, 28 Nov 2026) — defaults NSR €500, Revo Spares/BRM €500, Sideways €1 000 on wholesale value, Revo Slot 24 livery cars on units. A value MOQ is totalled in the MOQ currency at the live rate (rateFor). Fit to MOQ funds client-requested lines first, then scales best sellers down in proportion, then fills leftover budget a unit at a time; top-ups from sold-out lines are added only where they fit the remaining gap. An order over the MOQ shows "Over MOQ by X", Create Supplier Order is disabled, and POST /api/admin/supplier-preorders/analyse/order REFUSES it server-side — never relax that check on the client alone. CURRENCY: every price is the supplier's wholesale in the supplier's currency (Rule 62, /supplier-currency skill); each line saved carries currency and source 'stock-analyser'. Est. Profit is a planning figure only: retail (shelf price, else Est. Retail) less the discount (default 20%), ex VAT when ticked, minus landed cost (Rule 60). SENDING writes supplier order lines (new SPO-ORD#### or an existing open order of the SAME supplier) and may mark the covered client pre orders 'ordered' — it creates no product, moves no stock and reserves nothing (Rule 59); stock arrives through the Worksheet as always.`,
+    active: true,
+    appliesTo: ['Supplier Pre Orders', 'Suppliers'],
+    category: 'Orders',
+  },
 ]
 
 export async function GET() {
