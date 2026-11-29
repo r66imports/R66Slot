@@ -170,6 +170,9 @@ interface DocViewData {
   bankAccountId?: string
   /** Payment history, itemised under Amount Paid when more than one payment was taken. */
   payments?: DocPaymentEntry[]
+  /** Set only for a Quote / SO / Invoice (not a backorder) — drives the Stock strip. */
+  fromDocument?: boolean
+  stockDeducted?: boolean
 }
 
 export interface DocPaymentEntry {
@@ -657,7 +660,35 @@ function ViewDocumentModal({
   const handleEmail = () => doEmail(data, template, selectedBankAccount)
   const handlePrintAndEmail = () => { doPrint(data, template, selectedBankAccount); setTimeout(() => doEmail(data, template, selectedBankAccount), 600) }
 
-  return (
+  // Stock strip (packing): one row per stock line with its live QTY and an Adjust link.
+  // Kept out of DocumentBody, which is the print/email layout.
+  const isQuote = data.docType === 'quote'
+  const stockLines = data.fromDocument
+    ? data.lineItems
+        .filter((li) => !li._service)
+        .map((li) => ({ sku: lineSku(li) || '', qty: Number(li.qty) || 0, title: li.description }))
+        .filter((l) => l.sku)
+    : []
+  const [stockQty, setStockQty] = useState<Record<string, number | null>>({})
+  const [adjustLine, setAdjustLine] = useState<{ sku: string; pickedQty?: number } | null>(null)
+  const skuKey = stockLines.map((l) => l.sku).join('|')
+  useEffect(() => {
+    let live = true
+    const skus = Array.from(new Set(skuKey.split('|').filter(Boolean)))
+    Promise.all(skus.map((sku) =>
+      fetch(`/api/admin/stock-adjustment?sku=${encodeURIComponent(sku)}`, { cache: 'no-store' })
+        .then((r) => r.ok ? r.json() : { products: [] })
+        .then((d) => {
+          const list: { quantity: number }[] = d.products || []
+          // Duplicate records share the SKU; the strip shows their total, the pop-up splits them.
+          return [sku, list.length ? list.reduce((a, p) => a + (Number(p.quantity) || 0), 0) : null] as const
+        })
+        .catch(() => [sku, null] as const)
+    )).then((pairs) => { if (live) setStockQty(Object.fromEntries(pairs)) })
+    return () => { live = false }
+  }, [skuKey])
+
+  return (<>
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col">
         <div className="flex items-center justify-between px-6 py-4 border-b">
@@ -681,12 +712,62 @@ function ViewDocumentModal({
             <button onClick={onClose} className="ml-1 text-gray-500 hover:text-gray-800 text-xl leading-none font-bold">✕</button>
           </div>
         </div>
+        {stockLines.length > 0 && (
+          <div className="px-6 py-3 border-b bg-gray-50 max-h-48 overflow-y-auto">
+            <div className="flex items-center justify-between mb-1.5">
+              <p className="text-xs font-bold text-gray-700 uppercase tracking-wide">Stock</p>
+              <p className="text-[11px] text-gray-400">
+                {isQuote ? 'Quotes do not move stock' : data.stockDeducted ? 'In stock = after this document' : 'This document has not taken stock off yet'}
+              </p>
+            </div>
+            <table className="w-full text-xs">
+              <tbody>
+                {stockLines.map((l, i) => {
+                  const q = stockQty[l.sku]
+                  return (
+                    <tr key={i} className="border-t border-gray-200 first:border-t-0">
+                      <td className="py-1 pr-2 font-mono font-semibold text-indigo-700 whitespace-nowrap">{l.sku}</td>
+                      <td className="py-1 pr-2 text-gray-600 truncate max-w-[260px]">{l.title}</td>
+                      <td className="py-1 pr-2 text-right text-gray-500 whitespace-nowrap">Qty {l.qty}</td>
+                      <td className={`py-1 pr-2 text-right whitespace-nowrap font-semibold ${q != null && q < 0 ? 'text-red-600' : 'text-gray-800'}`}>
+                        {q === undefined ? '…' : q === null ? 'not in Inventory' : `In stock ${q}`}
+                      </td>
+                      <td className="py-1 text-right">
+                        {q !== null && (
+                          <button
+                            type="button"
+                            onClick={() => setAdjustLine({ sku: l.sku, pickedQty: isQuote ? undefined : data.stockDeducted ? 0 : l.qty })}
+                            className="text-indigo-600 hover:underline font-medium"
+                          >
+                            Adjust
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
         <div className="overflow-y-auto flex-1 p-6">
           <DocumentBody data={data} template={template} selectedBankAccount={selectedBankAccount} />
         </div>
       </div>
     </div>
-  )
+    {adjustLine && (
+      <StockAdjustModal
+        sku={adjustLine.sku}
+        docRef={data.docNumber || undefined}
+        pickedQty={adjustLine.pickedQty}
+        onClose={() => setAdjustLine(null)}
+        onDone={(r) => setStockQty((m) => {
+          const k = Object.keys(m).find((x) => sameSku(x, r.sku))
+          return k ? { ...m, [k]: (m[k] ?? 0) + (r.qtyAfter - r.qtyBefore) } : m
+        })}
+      />
+    )}
+  </>)
 }
 
 // ─── Template Preview Modal ────────────────────────────────────────────────────
@@ -4963,6 +5044,7 @@ function OrdersPageInner() {
 
   // Build DocViewData from a standalone document
   const docToViewData = (doc: OrderDocument): DocViewData => ({
+    fromDocument: true, stockDeducted: !!(doc as any).stockDeducted,
     docType: doc.type, docNumber: doc.docNumber, date: doc.date,
     clientName: doc.clientName, clientEmail: doc.clientEmail,
     clientPhone: doc.clientPhone, clientAddress: doc.clientAddress,
