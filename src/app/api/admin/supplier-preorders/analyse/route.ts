@@ -3,8 +3,17 @@ import { blobRead, blobWrite } from '@/lib/blob-storage'
 import { getRates, rateFor } from '@/lib/exchange-rates'
 import { findBySkus, getSkuInfo } from '@/lib/supplier-catalogue'
 import { db } from '@/lib/db'
-import type { SupplierPreOrder, SupplierPreOrderStatus } from '@/types/supplier-preorder'
+import {
+  accountById,
+  calcEstRetailZAR,
+  calcLandedZAR,
+  DEFAULT_COSTING_ACCOUNTS,
+  isLocalSupplierCurrency,
+  vatPctFor,
+} from '@/lib/preorder-pricing'
+import type { CostingAccount, SupplierPreOrder, SupplierPreOrderStatus } from '@/types/supplier-preorder'
 import type { SupplierContact } from '@/app/api/admin/supplier-contacts/route'
+import { lineSku } from '@/lib/line-sku'
 
 /**
  * Stock Purchase Analyser — builds a suggested supplier order from client
@@ -16,6 +25,16 @@ import type { SupplierContact } from '@/app/api/admin/supplier-contacts/route'
 
 const PREORDERS_KEY = 'data/supplier-preorders.json'
 const MOQ_KEY = 'data/supplier-moq.json'
+const DOCS_KEY = 'data/order-documents.json'
+
+/**
+ * What to analyse:
+ *   preorders — every open client request not yet placed with a supplier
+ *   selected  — only the requests sent from the page
+ *   sales     — most purchased items: invoice lines over a period
+ *   combined  — open requests + most purchased
+ */
+type Source = 'preorders' | 'selected' | 'sales' | 'combined'
 
 /** value = wholesale cost must reach `amount` in `currency`; units = total qty must reach `amount`. */
 type MoqRule = {
@@ -85,27 +104,65 @@ export async function PUT(request: Request) {
 }
 
 /**
- * POST — analyse. Body: { ids?: string[] }
- *   no ids  → every open request not yet placed with a supplier (submitted/reviewed/quoted)
- *   ids     → exactly those requests (archived and binned ones are skipped)
+ * POST — analyse. Body: { source, ids?, months?, supplierId?, topN? }
+ *   months     sales window (0 = all time), default 6
+ *   supplierId narrow to one supplier ('' = all)
+ *   topN       most purchased SKUs to take, default 50
+ * Sold = invoice lines on every invoice that is not cancelled, archived
+ * included — the same rule as Accounting → Profit. Service lines are skipped.
  */
 export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}))
     const ids: string[] = Array.isArray(body.ids) ? body.ids.filter(Boolean) : []
-    const mode: 'all' | 'selected' = ids.length > 0 ? 'selected' : 'all'
+    const source: Source = ['preorders', 'selected', 'sales', 'combined'].includes(body.source)
+      ? body.source
+      : ids.length > 0
+        ? 'selected'
+        : 'preorders'
+    const months = Math.max(0, Number(body.months ?? 6) || 0)
+    const topN = Math.max(1, Math.min(500, Number(body.topN) || 50))
+    const supplierFilter = String(body.supplierId || '').trim()
+    const useSales = source === 'sales' || source === 'combined'
 
-    const [all, moqs, rateData] = await Promise.all([
+    const [all, moqs, rateData, contacts, savedAccounts, docs] = await Promise.all([
       blobRead<SupplierPreOrder[]>(PREORDERS_KEY, []),
       readMoqs(),
       getRates(),
+      blobRead<SupplierContact[]>('data/supplier-contacts.json', []),
+      blobRead<CostingAccount[]>('data/costing-accounts.json', []),
+      // Read for every source — all-time sales also rank the top-up suggestions.
+      blobRead<any[]>(DOCS_KEY, []),
     ])
+    const accounts = savedAccounts.length > 0 ? savedAccounts : DEFAULT_COSTING_ACCOUNTS
+
+    /**
+     * Per-unit economics for the profit columns, from the same calculator the
+     * pre order estimates use (Rule 60): landed = wholesale x rate x (1 + ship
+     * + customs + handling), est. retail adds markup and VAT. A local (ZAR)
+     * supplier has no import costs, so landed is the wholesale itself.
+     */
+    const economics = (wholesale: number, currency: string, supplierId: string, supplierName: string) => {
+      const contact = (contacts || []).find((c) => c.id === supplierId)
+      const account = accountById(accounts, contact?.defaultAccount)
+      const rate = rateFor(rateData.rates, currency)
+      const local = isLocalSupplierCurrency(currency)
+      return {
+        landedZAR: r2(local ? wholesale : calcLandedZAR(wholesale, rate, account)),
+        estRetailZAR: r2(local ? 0 : calcEstRetailZAR(wholesale, rate, account, supplierName)),
+        vatPct: vatPctFor(wholesale, account, supplierName),
+      }
+    }
     const live = (Array.isArray(all) ? all : []).filter((o) => !o.deletedAt)
 
-    const picked =
-      mode === 'all'
-        ? live.filter((o) => TO_BUY.includes(o.status))
-        : live.filter((o) => ids.includes(o.id) && o.status !== 'archived')
+    const inSupplier = (id: string) => !supplierFilter || id === supplierFilter
+    const picked = (
+      source === 'sales'
+        ? []
+        : source === 'selected'
+          ? live.filter((o) => ids.includes(o.id) && o.status !== 'archived')
+          : live.filter((o) => TO_BUY.includes(o.status))
+    ).filter((o) => inSupplier(o.supplierId || ''))
 
     // How often each SKU has ever been asked for (all live requests, archived
     // included) — what clients come back for ranks first among top-ups.
@@ -128,6 +185,9 @@ export async function POST(request: Request) {
       currency: string
       isNewSku: boolean
       clients: { ref: string; clientName: string; qty: number }[]
+      sold: number
+      invoices: number
+      lastSold: string
     }
     type Group = {
       supplierId: string
@@ -174,7 +234,109 @@ export async function POST(request: Request) {
             currency: up(l.currency || o.currency || 'EUR'),
             isNewSku: !!l.isNewSku,
             clients: [{ ref: o.ref, clientName: o.clientName, qty }],
+            sold: 0,
+            invoices: 0,
+            lastSold: '',
           })
+        }
+      }
+    }
+
+    // ── Most purchased: invoice lines ────────────────────────────────────────
+    // soldEver (all time) ranks the top-up suggestions whatever the source.
+    const soldEver: Record<string, number> = {}
+    let salesInvoiceCount = 0
+    let soldSkuCount = 0
+    {
+      const since = months > 0 ? Date.now() - months * 30.44 * 86400000 : 0
+      const sold = new Map<string, { qty: number; docs: Set<string>; last: string; desc: string }>()
+      const invoices = (Array.isArray(docs) ? docs : []).filter(
+        (d) => d && d.type === 'invoice' && d.status !== 'cancelled'
+      )
+      for (const d of invoices) {
+        const when = String(d.date || d.createdAt || '')
+        const inWindow = !since || new Date(when).getTime() >= since
+        let counted = false
+        for (const li of d.lineItems || []) {
+          if (li?._service) continue
+          const qty = Number(li?.qty) || 0
+          if (qty <= 0) continue
+          const k = up(lineSku(li))
+          if (!k) continue
+          soldEver[k] = (soldEver[k] || 0) + qty
+          if (!inWindow) continue
+          counted = true
+          const cur = sold.get(k) || { qty: 0, docs: new Set<string>(), last: '', desc: '' }
+          cur.qty += qty
+          cur.docs.add(d.docNumber || d.id)
+          if (when > cur.last) cur.last = when
+          if (!cur.desc) cur.desc = String(li.description || '')
+          sold.set(k, cur)
+        }
+        if (counted) salesInvoiceCount++
+      }
+
+      if (useSales && sold.size > 0) {
+        // Which supplier each sold SKU is bought from — the product's own supplier.
+        const res = await db.query(
+          `SELECT DISTINCT ON (UPPER(TRIM(sku))) UPPER(TRIM(sku)) AS sku,
+                  TRIM(COALESCE(supplier, '')) AS supplier,
+                  TRIM(COALESCE(brand, '')) AS brand,
+                  TRIM(COALESCE(title, '')) AS title
+             FROM products
+            WHERE UPPER(TRIM(sku)) = ANY($1)
+            ORDER BY UPPER(TRIM(sku)), (status = 'active') DESC, updated_at DESC NULLS LAST`,
+          [[...sold.keys()]]
+        )
+        const prod = new Map<string, { supplier: string; brand: string; title: string }>()
+        for (const r of res.rows as any[]) prod.set(r.sku, r)
+        const byName = new Map((contacts || []).map((c) => [(c.name || '').trim().toLowerCase(), c]))
+
+        const ranked = [...sold.entries()]
+          .map(([sku, v]) => {
+            const p = prod.get(sku)
+            const contact = p?.supplier ? byName.get(p.supplier.toLowerCase()) : undefined
+            return { sku, v, p, contact }
+          })
+          .filter((r) => inSupplier(r.contact?.id || ''))
+          .sort((a, b) => b.v.qty - a.v.qty || b.v.docs.size - a.v.docs.size)
+          .slice(0, topN)
+        soldSkuCount = ranked.length
+
+        for (const { sku, v, p, contact } of ranked) {
+          const supplierName = contact?.name || p?.supplier || 'No supplier set'
+          const key = contact?.id || `name:${supplierName.toLowerCase()}`
+          let g = groups.get(key)
+          if (!g) {
+            g = {
+              supplierId: contact?.id || '',
+              supplierName,
+              currency: up((contact as any)?.preferredCurrency || 'EUR'),
+              orders: [],
+              demand: new Map(),
+            }
+            groups.set(key, g)
+          }
+          const d = g.demand.get(sku)
+          if (d) {
+            d.sold += v.qty
+            d.invoices += v.docs.size
+            d.lastSold = v.last
+          } else {
+            g.demand.set(sku, {
+              sku,
+              brand: p?.brand || '',
+              description: p?.title || v.desc,
+              requested: 0,
+              wholesale: 0,
+              currency: up((contact as any)?.preferredCurrency || 'EUR'),
+              isNewSku: false,
+              clients: [],
+              sold: v.qty,
+              invoices: v.docs.size,
+              lastSold: v.last,
+            })
+          }
         }
       }
     }
@@ -218,14 +380,20 @@ export async function POST(request: Request) {
           const currency = d.wholesale ? d.currency : up(m?.currency || d.currency)
           const inStock = Math.max(0, inf?.qtyAvailable || 0)
           return {
+            ...economics(wholesale, currency, g.supplierId, g.supplierName),
+            retailZAR: inf?.retailZAR || m?.retailZAR || 0,
             sku: d.sku,
             brand: d.brand || m?.brand || '',
             description: d.description || m?.description || inf?.title || '',
             imageUrl: inf?.imageUrl || m?.imageUrl || '',
             requested: d.requested,
+            sold: d.sold,
+            invoices: d.invoices,
+            lastSold: d.lastSold,
             inStock,
             onOrder: inf?.qtyOnOrder || 0,
-            need: Math.max(0, d.requested - inStock),
+            // Client requests plus replacing what sold over the window, less the shelf.
+            need: Math.max(0, d.requested + d.sold - inStock),
             wholesale: r2(wholesale),
             currency,
             isNewSku: d.isNewSku,
@@ -239,6 +407,7 @@ export async function POST(request: Request) {
           .map((sku) => merged.get(sku))
           .filter((m): m is NonNullable<typeof m> => !!m && m.wholesalePrice > 0)
           .map((m) => ({
+            ...economics(m.wholesalePrice, up(m.currency), g.supplierId, g.supplierName),
             sku: m.sku,
             brand: m.brand,
             description: m.description,
@@ -247,9 +416,11 @@ export async function POST(request: Request) {
             currency: up(m.currency),
             retailZAR: m.retailZAR,
             timesRequested: askedCount[m.sku] || 0,
+            soldEver: soldEver[m.sku] || 0,
           }))
           .sort(
             (a, b) =>
+              b.soldEver - a.soldEver ||
               b.timesRequested - a.timesRequested ||
               b.retailZAR - a.retailZAR ||
               a.sku.localeCompare(b.sku)
@@ -262,7 +433,9 @@ export async function POST(request: Request) {
           currency: g.currency,
           moq: rule,
           orders: g.orders,
-          lines: lines.sort((a, b) => a.sku.localeCompare(b.sku)),
+          lines: lines.sort(
+            (a, b) => b.sold - a.sold || b.requested - a.requested || a.sku.localeCompare(b.sku)
+          ),
           candidates,
         }
       })
@@ -280,8 +453,12 @@ export async function POST(request: Request) {
     for (const c of codes) if (c) rates[c] = rateFor(rateData.rates, c)
 
     return NextResponse.json({
-      mode,
+      mode: source,
+      months,
+      topN,
       requestCount: picked.length,
+      salesInvoiceCount,
+      soldSkuCount,
       suppliers,
       rates,
       rateFetchedAt: rateData.fetchedAt,

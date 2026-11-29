@@ -37,7 +37,16 @@ type DemandLine = {
   currency: string
   isNewSku: boolean
   clients: { ref: string; clientName: string; qty: number }[]
-}
+  /** Qty on invoices in the chosen window (sales sources only). */
+  sold: number
+  invoices: number
+  lastSold: string
+  /** products.price — 0 when never priced or never carried. */
+  retailZAR: number
+} & Econ
+
+/** Per-unit ZAR economics from the server (Rule 60 calculator). */
+type Econ = { landedZAR: number; estRetailZAR: number; vatPct: number }
 
 type Candidate = {
   sku: string
@@ -48,7 +57,9 @@ type Candidate = {
   currency: string
   retailZAR: number
   timesRequested: number
-}
+  /** All-time qty sold — ranks the suggestions. */
+  soldEver: number
+} & Econ
 
 type SupplierResult = {
   supplierId: string
@@ -60,9 +71,22 @@ type SupplierResult = {
   candidates: Candidate[]
 }
 
+type Source = 'preorders' | 'selected' | 'sales' | 'combined'
+
+const SOURCE_LABEL: Record<Source, string> = {
+  preorders: 'All open Supplier Pre Orders',
+  selected: 'Selected Supplier Pre Orders',
+  sales: 'Most purchased items (sales history)',
+  combined: 'Open Pre Orders + Most purchased',
+}
+
 type Analysis = {
-  mode: 'all' | 'selected'
+  mode: Source
+  months: number
+  topN: number
   requestCount: number
+  salesInvoiceCount: number
+  soldSkuCount: number
   suppliers: SupplierResult[]
   rates: Record<string, number>
   rateFetchedAt: string
@@ -78,6 +102,37 @@ function fmtMoney(n: number, cur: string): string {
 }
 
 const keyOf = (s: SupplierResult) => s.supplierId || s.supplierName
+
+type UnitProfit = { retail: number; basis: string; sell: number; revenue: number; landed: number; profit: number } | null
+
+/** Landed / Retail / Sell / Est. Profit cells for one row. */
+function ProfitCells({ u, q, compact }: { u: UnitProfit; q: number; compact?: boolean }) {
+  const pad = compact ? 'px-2 py-1' : 'px-3 py-1.5'
+  if (!u) {
+    return (
+      <>
+        <td className={`${pad} text-right text-gray-400`}>—</td>
+        <td className={`${pad} text-right text-gray-400`}>—</td>
+        <td className={`${pad} text-right text-gray-400`}>—</td>
+        <td className={`${pad} text-right text-amber-700 text-xs whitespace-nowrap`}>no cost/price</td>
+      </>
+    )
+  }
+  const line = q * u.profit
+  return (
+    <>
+      <td className={`${pad} text-right whitespace-nowrap`}>{formatZAR(u.landed)}</td>
+      <td className={`${pad} text-right whitespace-nowrap`} title={u.basis === 'retail' ? 'Shelf price' : 'Est. Retail — never priced on the shelf'}>
+        {formatZAR(u.retail)}
+        {u.basis === 'estimate' && <span className="text-[10px] text-gray-500"> est</span>}
+      </td>
+      <td className={`${pad} text-right whitespace-nowrap`}>{formatZAR(u.sell)}</td>
+      <td className={`${pad} text-right whitespace-nowrap font-medium ${line >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>
+        {formatZAR(line)}
+      </td>
+    </>
+  )
+}
 
 interface Props {
   open: boolean
@@ -99,6 +154,14 @@ export default function StockPurchaseAnalyser({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [deductStock, setDeductStock] = useState(true)
+  /** Data to analyse — picked from the dropdown, then GO. */
+  const [source, setSource] = useState<Source>('preorders')
+  const [months, setMonths] = useState(6)
+  const [topN, setTopN] = useState(50)
+  const [supplierPick, setSupplierPick] = useState('')
+  /** Est. profit: sell at Retail less this %. */
+  const [discountPct, setDiscountPct] = useState(20)
+  const [profitExVat, setProfitExVat] = useState(true)
   /** Per supplier: SKU → order qty for demand lines (overrides the default). */
   const [qtyEdits, setQtyEdits] = useState<Record<string, Record<string, number>>>({})
   /** Per supplier: SKU → qty of suggested top-up items. */
@@ -141,6 +204,22 @@ export default function StockPurchaseAnalyser({
     [deductStock]
   )
 
+  /**
+   * Per-unit profit if sold at Retail less discountPct. Retail = shelf price,
+   * else Est. Retail. Ex VAT takes the VAT out of the selling price first.
+   * null when there is no landed cost or no price to sell at.
+   */
+  const unitProfit = useCallback(
+    (it: { retailZAR: number } & Econ) => {
+      const retail = it.retailZAR > 0 ? it.retailZAR : it.estRetailZAR
+      if (!(retail > 0) || !(it.landedZAR > 0)) return null
+      const sell = retail * (1 - discountPct / 100)
+      const revenue = profitExVat ? sell / (1 + (it.vatPct || 0) / 100) : sell
+      return { retail, basis: it.retailZAR > 0 ? 'retail' : 'estimate', sell, revenue, landed: it.landedZAR, profit: revenue - it.landedZAR }
+    },
+    [discountPct, profitExVat]
+  )
+
   const orderQty = useCallback(
     (s: SupplierResult, l: DemandLine) => {
       const e = qtyEdits[keyOf(s)]?.[l.sku]
@@ -156,9 +235,20 @@ export default function StockPurchaseAnalyser({
       let demandCost = 0
       let demandUnits = 0
       let unpriced = 0
+      let revenue = 0
+      let landed = 0
+      let noProfit = 0
+      const addProfit = (it: { retailZAR: number } & Econ, q: number) => {
+        if (!q) return
+        const u = unitProfit(it)
+        if (!u) { noProfit++; return }
+        revenue += q * u.revenue
+        landed += q * u.landed
+      }
       for (const l of s.lines) {
         const q = orderQty(s, l)
         demandUnits += q
+        addProfit(l, q)
         if (q > 0 && !l.wholesale) unpriced++
         demandCost += convert(q * l.wholesale, l.currency, moqCur)
       }
@@ -167,6 +257,7 @@ export default function StockPurchaseAnalyser({
       for (const c of s.candidates) {
         const q = topupMap[c.sku] || 0
         if (!q) continue
+        addProfit(c, q)
         topupUnits += q
         topupCost += convert(q * c.wholesale, c.currency, moqCur)
       }
@@ -188,12 +279,17 @@ export default function StockPurchaseAnalyser({
         shortfall,
         unpriced,
         totalZAR: convert(totalCost, moqCur, 'ZAR'),
+        revenue,
+        landed,
+        profit: revenue - landed,
+        margin: revenue > 0 ? ((revenue - landed) / revenue) * 100 : 0,
+        noProfit,
       }
     },
-    [topups, orderQty, convert]
+    [topups, orderQty, convert, unitProfit]
   )
 
-  /** Suggest top-ups: one of each sold-out SKU, most-requested first, until the MOQ is met. */
+  /** Suggest top-ups: one of each sold-out SKU, best sellers first, until the MOQ is met. */
   const autoFill = useCallback(
     (s: SupplierResult) => {
       if (!s.moq || s.candidates.length === 0) {
@@ -218,15 +314,28 @@ export default function StockPurchaseAnalyser({
     [totalsFor, convert]
   )
 
+  /** Runs the analysis for the chosen data source. `over` lets a caller run before state settles. */
   const run = useCallback(
-    async (ids: string[]) => {
+    async (over?: Partial<{ source: Source; ids: string[] }>) => {
+      const src = over?.source || source
+      const ids = over?.ids || selectedIds
+      if (src === 'selected' && ids.length === 0) {
+        setError('No pre orders selected — tick them on the page or use 📊 Analyse on one.')
+        return
+      }
       setLoading(true)
       setError('')
       try {
         const res = await fetch('/api/admin/supplier-preorders/analyse', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ids }),
+          body: JSON.stringify({
+            source: src,
+            ids: src === 'selected' ? ids : [],
+            months,
+            topN,
+            supplierId: src === 'selected' ? '' : supplierPick,
+          }),
         })
         const d = await res.json()
         if (!res.ok) throw new Error(d.error || 'Analysis failed')
@@ -239,7 +348,7 @@ export default function StockPurchaseAnalyser({
         setLoading(false)
       }
     },
-    []
+    [source, selectedIds, months, topN, supplierPick]
   )
 
   // Auto-suggest once each fresh analysis arrives.
@@ -251,44 +360,52 @@ export default function StockPurchaseAnalyser({
 
   // Opening with pre orders sent from the page analyses those straight away.
   useEffect(() => {
-    if (open && selectedIds.length > 0) run(selectedIds)
+    if (open && selectedIds.length > 0) {
+      setSource('selected')
+      run({ source: 'selected', ids: selectedIds })
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, selectedIds.join(',')])
 
   const grand = useMemo(() => {
     if (!analysis) return null
     let zar = 0
+    let revenue = 0
+    let profit = 0
     let met = 0
     let withMoq = 0
     for (const s of analysis.suppliers) {
       const t = totalsFor(s)
       zar += t.totalZAR
+      revenue += t.revenue
+      profit += t.profit
       if (s.moq) {
         withMoq++
         if (t.shortfall <= 0.0001) met++
       }
     }
-    return { zar, met, withMoq }
+    return { zar, revenue, profit, met, withMoq }
   }, [analysis, totalsFor])
 
   const orderRows = (s: SupplierResult) => {
-    const rows: { sku: string; description: string; qty: number; unit: number; currency: string; kind: string }[] = []
+    const rows: { sku: string; description: string; qty: number; unit: number; currency: string; kind: string; item: { retailZAR: number } & Econ }[] = []
     for (const l of s.lines) {
       const q = orderQty(s, l)
-      if (q > 0) rows.push({ sku: l.sku, description: l.description, qty: q, unit: l.wholesale, currency: l.currency, kind: 'Client' })
+      if (q > 0) rows.push({ sku: l.sku, description: l.description, qty: q, unit: l.wholesale, currency: l.currency, kind: 'Client', item: l })
     }
     const map = topups[keyOf(s)] || {}
     for (const c of s.candidates) {
-      if (map[c.sku]) rows.push({ sku: c.sku, description: c.description, qty: map[c.sku], unit: c.wholesale, currency: c.currency, kind: 'Top-up' })
+      if (map[c.sku]) rows.push({ sku: c.sku, description: c.description, qty: map[c.sku], unit: c.wholesale, currency: c.currency, kind: 'Top-up', item: c })
     }
     return rows
   }
 
   const downloadCsv = (s: SupplierResult) => {
     const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`
-    const lines = [['SKU', 'Description', 'Qty', 'Unit Cost', 'Currency', 'Line Cost', 'Source'].map(esc).join(',')]
+    const lines = [['SKU', 'Description', 'Qty', 'Unit Cost', 'Currency', 'Line Cost', 'Source', 'Landed ZAR/unit', `Sell ZAR/unit (-${discountPct}%)`, `Est Profit ZAR${profitExVat ? ' ex VAT' : ''}`].map(esc).join(',')]
     for (const r of orderRows(s)) {
-      lines.push([r.sku, r.description, r.qty, r.unit.toFixed(2), r.currency, (r.qty * r.unit).toFixed(2), r.kind].map(esc).join(','))
+      const u = unitProfit(r.item)
+      lines.push([r.sku, r.description, r.qty, r.unit.toFixed(2), r.currency, (r.qty * r.unit).toFixed(2), r.kind, u ? u.landed.toFixed(2) : '', u ? u.sell.toFixed(2) : '', u ? (r.qty * u.profit).toFixed(2) : ''].map(esc).join(','))
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' })
     const a = document.createElement('a')
@@ -318,7 +435,7 @@ export default function StockPurchaseAnalyser({
     if (res.ok) {
       setMoqs(d.moqs || moqs)
       setMoqNote('MOQs saved.')
-      if (analysis) run(analysis.mode === 'selected' ? selectedIds : [])
+      if (analysis) run({ source: analysis.mode })
     } else setMoqNote(d.error || 'Save failed')
   }
 
@@ -341,49 +458,96 @@ export default function StockPurchaseAnalyser({
           </button>
         </div>
 
-        {/* Data collection */}
-        <div className="px-5 py-4 border-b border-gray-200 grid gap-3 md:grid-cols-2">
-          <div className="border border-gray-200 rounded-md p-3">
-            <div className="text-sm font-semibold text-gray-900">1 · All Supplier Pre Orders</div>
-            <p className="text-xs text-gray-500 mt-1">
-              Every open request not yet placed with a supplier (submitted, reviewed, quoted).
-            </p>
+        {/* Data to analyse — dropdown, options, GO */}
+        <div className="px-5 py-4 border-b border-gray-200 space-y-3">
+          <div className="flex flex-wrap items-end gap-3 text-sm">
+            <label className="flex flex-col gap-1">
+              <span className="text-xs font-semibold text-gray-700 uppercase">Data to analyse</span>
+              <select
+                value={source}
+                onChange={(e) => setSource(e.target.value as Source)}
+                className="px-3 py-2 border border-gray-300 rounded-md min-w-[18rem]"
+              >
+                {(Object.keys(SOURCE_LABEL) as Source[]).map((k) => (
+                  <option key={k} value={k}>
+                    {SOURCE_LABEL[k]}
+                    {k === 'selected' ? ` (${selectedIds.length})` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {(source === 'sales' || source === 'combined') && (
+              <>
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs font-semibold text-gray-700 uppercase">Sales period</span>
+                  <select
+                    value={months}
+                    onChange={(e) => setMonths(Number(e.target.value))}
+                    className="px-3 py-2 border border-gray-300 rounded-md"
+                  >
+                    <option value={1}>Last month</option>
+                    <option value={3}>Last 3 months</option>
+                    <option value={6}>Last 6 months</option>
+                    <option value={12}>Last 12 months</option>
+                    <option value={0}>All time</option>
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs font-semibold text-gray-700 uppercase">Top items</span>
+                  <select
+                    value={topN}
+                    onChange={(e) => setTopN(Number(e.target.value))}
+                    className="px-3 py-2 border border-gray-300 rounded-md"
+                  >
+                    {[25, 50, 100, 200, 500].map((n) => (
+                      <option key={n} value={n}>Top {n}</option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+
+            {source !== 'selected' && (
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-gray-700 uppercase">Supplier</span>
+                <select
+                  value={supplierPick}
+                  onChange={(e) => setSupplierPick(e.target.value)}
+                  className="px-3 py-2 border border-gray-300 rounded-md min-w-[12rem]"
+                >
+                  <option value="">All suppliers</option>
+                  {supplierList.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+
             <button
               type="button"
-              onClick={() => run([])}
-              disabled={loading}
-              className="mt-2 px-3 py-2 text-sm font-medium rounded-md bg-gray-900 text-white disabled:opacity-40"
+              onClick={() => run()}
+              disabled={loading || (source === 'selected' && selectedIds.length === 0)}
+              className="px-6 py-2 text-sm font-bold rounded-md bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40"
             >
-              Calculate All
+              {loading ? 'Working…' : 'GO'}
             </button>
           </div>
-          <div className="border border-gray-200 rounded-md p-3">
-            <div className="text-sm font-semibold text-gray-900">2 · Selected Pre Orders</div>
-            <p className="text-xs text-gray-500 mt-1">
-              {selectedRefs.length > 0
+
+          <p className="text-xs text-gray-500">
+            {source === 'preorders' && 'Every open client request not yet placed with a supplier (submitted, reviewed, quoted).'}
+            {source === 'selected' &&
+              (selectedRefs.length > 0
                 ? `Sent to the analyser: ${selectedRefs.join(', ')}`
-                : 'Tick pre orders on the page (or use 📊 Analyse on one) to send them here.'}
-            </p>
-            <div className="mt-2 flex gap-2">
-              <button
-                type="button"
-                onClick={() => run(selectedIds)}
-                disabled={loading || selectedIds.length === 0}
-                className="px-3 py-2 text-sm font-medium rounded-md bg-amber-600 text-white disabled:opacity-40"
-              >
-                Analyse Selected ({selectedIds.length})
+                : 'Tick pre orders on the page (or use 📊 Analyse on one) to send them here.')}
+            {source === 'sales' && 'Best sellers from invoices (every invoice not cancelled, archived included). Order Qty = what sold in the period less stock on hand.'}
+            {source === 'combined' && 'Client requests plus best sellers. Order Qty = requested + sold in the period, less stock on hand.'}
+            {source === 'selected' && selectedIds.length > 0 && (
+              <button type="button" onClick={onClearSelected} className="ml-2 underline text-gray-700">
+                Clear selection
               </button>
-              {selectedIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={onClearSelected}
-                  className="px-3 py-2 text-sm rounded-md border border-gray-300 text-gray-700"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-          </div>
+            )}
+          </p>
         </div>
 
         {/* MOQ settings */}
@@ -476,9 +640,12 @@ export default function StockPurchaseAnalyser({
             <>
               <div className="flex flex-wrap items-center justify-between gap-3 bg-gray-50 border border-gray-200 rounded-md px-4 py-3 text-sm">
                 <span>
-                  <strong>{analysis.mode === 'all' ? 'All open pre orders' : 'Selected pre orders'}</strong>
+                  <strong>{SOURCE_LABEL[analysis.mode]}</strong>
                   {' · '}
-                  {analysis.requestCount} request{analysis.requestCount === 1 ? '' : 's'} · {analysis.suppliers.length} supplier{analysis.suppliers.length === 1 ? '' : 's'}
+                  {analysis.mode !== 'sales' && `${analysis.requestCount} request${analysis.requestCount === 1 ? '' : 's'} · `}
+                  {(analysis.mode === 'sales' || analysis.mode === 'combined') &&
+                    `top ${analysis.soldSkuCount} sold SKUs from ${analysis.salesInvoiceCount} invoices (${analysis.months ? `last ${analysis.months} mo` : 'all time'}) · `}
+                  {analysis.suppliers.length} supplier{analysis.suppliers.length === 1 ? '' : 's'}
                   {grand && grand.withMoq > 0 && ` · MOQ met ${grand.met}/${grand.withMoq}`}
                 </span>
                 <label className="flex items-center gap-2 text-gray-700">
@@ -487,6 +654,43 @@ export default function StockPurchaseAnalyser({
                 </label>
                 {grand && <span>Goods cost (ex shipping): <strong>{formatZAR(grand.zar)}</strong></span>}
               </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-emerald-50 border border-emerald-200 rounded-md px-4 py-3 text-sm">
+                <div className="flex flex-wrap items-center gap-3 text-gray-800">
+                  <span className="font-semibold">Est. Profits</span>
+                  <label className="flex items-center gap-1.5">
+                    Sell at
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={discountPct}
+                      onChange={(e) => setDiscountPct(Math.min(100, Math.max(0, Number(e.target.value) || 0)))}
+                      className="w-16 px-1.5 py-0.5 border border-gray-300 rounded text-right"
+                    />
+                    % off Retail
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <input type="checkbox" checked={profitExVat} onChange={(e) => setProfitExVat(e.target.checked)} />
+                    Ex VAT
+                  </label>
+                </div>
+                {grand && (
+                  <span>
+                    Sales {formatZAR(grand.revenue)} − landed {formatZAR(grand.revenue - grand.profit)} ={' '}
+                    <strong className={grand.profit >= 0 ? 'text-emerald-700' : 'text-red-700'}>
+                      {formatZAR(grand.profit)}
+                    </strong>
+                    {grand.revenue > 0 && (
+                      <span className="text-gray-500"> ({((grand.profit / grand.revenue) * 100).toFixed(1)}%)</span>
+                    )}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-gray-500 -mt-3">
+                Retail = shelf price, or Est. Retail where we have never priced it. Landed = wholesale × live
+                rate + shipping, customs and handling from the supplier&apos;s costing account.
+              </p>
 
               {analysis.suppliers.length === 0 && (
                 <p className="text-sm text-gray-500">No open requests to analyse.</p>
@@ -501,6 +705,7 @@ export default function StockPurchaseAnalyser({
                 const fmtProgress = (n: number) =>
                   s.moq?.basis === 'units' ? `${Math.round(n)} ${s.moq.unitLabel || 'units'}` : fmtMoney(n, t.moqCur)
                 const map = topups[k] || {}
+                const showSold = analysis.mode === 'sales' || analysis.mode === 'combined'
                 const chosen = s.candidates.filter((c) => map[c.sku])
                 const others = s.candidates.filter((c) => !map[c.sku])
                 return (
@@ -523,6 +728,12 @@ export default function StockPurchaseAnalyser({
                           )}
                           <span className="font-semibold">{fmtMoney(t.totalCost, t.moqCur)}</span>
                           <span className="text-xs text-gray-500">≈ {formatZAR(t.totalZAR)}</span>
+                          <span
+                            className={`text-xs font-semibold px-2 py-0.5 rounded-full ${t.profit >= 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'}`}
+                            title={`Sales ${formatZAR(t.revenue)} − landed ${formatZAR(t.landed)}`}
+                          >
+                            Est. profit {formatZAR(t.profit)} · {t.margin.toFixed(1)}%
+                          </span>
                         </div>
                       </div>
                       {s.moq && (
@@ -553,11 +764,16 @@ export default function StockPurchaseAnalyser({
                             <th className="text-left px-3 py-2">Description</th>
                             <th className="text-left px-3 py-2">Clients</th>
                             <th className="text-right px-3 py-2">Requested</th>
+                            {showSold && <th className="text-right px-3 py-2">Sold</th>}
                             <th className="text-right px-3 py-2">In Stock</th>
                             <th className="text-right px-3 py-2">On Order</th>
                             <th className="text-right px-3 py-2">Order Qty</th>
                             <th className="text-right px-3 py-2">Unit Cost</th>
                             <th className="text-right px-3 py-2">Line Cost</th>
+                            <th className="text-right px-3 py-2">Landed</th>
+                            <th className="text-right px-3 py-2">Retail</th>
+                            <th className="text-right px-3 py-2">Sell −{discountPct}%</th>
+                            <th className="text-right px-3 py-2">Est. Profit</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100">
@@ -571,9 +787,21 @@ export default function StockPurchaseAnalyser({
                                 </td>
                                 <td className="px-3 py-1.5">{l.description}</td>
                                 <td className="px-3 py-1.5 text-xs" title={l.clients.map((c) => `${c.ref} ${c.clientName} × ${c.qty}`).join('\n')}>
-                                  {l.clients.length === 1 ? l.clients[0].clientName : `${l.clients.length} clients`}
+                                  {l.clients.length === 0
+                                    ? `${l.invoices} invoice${l.invoices === 1 ? '' : 's'}`
+                                    : l.clients.length === 1
+                                      ? l.clients[0].clientName
+                                      : `${l.clients.length} clients`}
                                 </td>
-                                <td className="px-3 py-1.5 text-right">{l.requested}</td>
+                                <td className="px-3 py-1.5 text-right">{l.requested || '—'}</td>
+                                {showSold && (
+                                  <td
+                                    className="px-3 py-1.5 text-right font-medium"
+                                    title={l.lastSold ? `Last sold ${new Date(l.lastSold).toLocaleDateString('en-ZA')}` : ''}
+                                  >
+                                    {l.sold || '—'}
+                                  </td>
+                                )}
                                 <td className="px-3 py-1.5 text-right">{l.inStock}</td>
                                 <td className="px-3 py-1.5 text-right">{l.onOrder || '—'}</td>
                                 <td className="px-3 py-1.5 text-right">
@@ -592,6 +820,7 @@ export default function StockPurchaseAnalyser({
                                   {l.wholesale ? fmtMoney(l.wholesale, l.currency) : <span className="text-amber-700">no cost</span>}
                                 </td>
                                 <td className="px-3 py-1.5 text-right whitespace-nowrap">{fmtMoney(q * l.wholesale, l.currency)}</td>
+                                <ProfitCells u={unitProfit(l)} q={q} />
                               </tr>
                             )
                           })}
@@ -606,7 +835,7 @@ export default function StockPurchaseAnalyser({
                           <div className="text-sm font-semibold text-gray-900">
                             Suggested top-ups to reach MOQ
                             <span className="ml-2 text-xs font-normal text-gray-500">
-                              sold-out SKUs we carry, most-requested first
+                              sold-out SKUs we carry, best sellers first
                             </span>
                           </div>
                           <div className="flex gap-2">
@@ -629,7 +858,7 @@ export default function StockPurchaseAnalyser({
                                     <tr key={c.sku}>
                                       <td className="px-2 py-1 font-mono whitespace-nowrap">{c.sku}</td>
                                       <td className="px-2 py-1">{c.description}</td>
-                                      <td className="px-2 py-1 text-xs text-gray-500 whitespace-nowrap">{c.timesRequested ? `asked ${c.timesRequested}×` : ''}</td>
+                                      <td className="px-2 py-1 text-xs text-gray-500 whitespace-nowrap">{[c.soldEver ? `sold ${c.soldEver}` : '', c.timesRequested ? `asked ${c.timesRequested}×` : ''].filter(Boolean).join(' · ')}</td>
                                       <td className="px-2 py-1 text-right">
                                         <input
                                           type="number"
@@ -644,6 +873,7 @@ export default function StockPurchaseAnalyser({
                                       </td>
                                       <td className="px-2 py-1 text-right whitespace-nowrap">{fmtMoney(c.wholesale, c.currency)}</td>
                                       <td className="px-2 py-1 text-right whitespace-nowrap">{fmtMoney((map[c.sku] || 0) * c.wholesale, c.currency)}</td>
+                                      <ProfitCells u={unitProfit(c)} q={map[c.sku] || 0} compact />
                                     </tr>
                                   ))}
                                 </tbody>
@@ -662,7 +892,7 @@ export default function StockPurchaseAnalyser({
                                           <tr key={c.sku}>
                                             <td className="px-2 py-1 font-mono whitespace-nowrap">{c.sku}</td>
                                             <td className="px-2 py-1">{c.description}</td>
-                                            <td className="px-2 py-1 text-xs text-gray-500 whitespace-nowrap">{c.timesRequested ? `asked ${c.timesRequested}×` : ''}</td>
+                                            <td className="px-2 py-1 text-xs text-gray-500 whitespace-nowrap">{[c.soldEver ? `sold ${c.soldEver}` : '', c.timesRequested ? `asked ${c.timesRequested}×` : ''].filter(Boolean).join(' · ')}</td>
                                             <td className="px-2 py-1 text-right whitespace-nowrap">{fmtMoney(c.wholesale, c.currency)}</td>
                                             <td className="px-2 py-1 text-right">
                                               <button
@@ -692,6 +922,12 @@ export default function StockPurchaseAnalyser({
                         Clients {fmtMoney(t.demandCost, t.moqCur)} ({t.demandUnits} units) + top-ups{' '}
                         {fmtMoney(t.topupCost, t.moqCur)} ({t.topupUnits} units) ={' '}
                         <strong>{fmtMoney(t.totalCost, t.moqCur)}</strong> · {t.totalUnits} units
+                        <br />
+                        Sales at −{discountPct}% {formatZAR(t.revenue)} − landed {formatZAR(t.landed)} = est. profit{' '}
+                        <strong className={t.profit >= 0 ? 'text-emerald-700' : 'text-red-700'}>{formatZAR(t.profit)}</strong>
+                        {t.noProfit > 0 && (
+                          <span className="text-amber-700"> · {t.noProfit} line{t.noProfit === 1 ? '' : 's'} without cost or price left out</span>
+                        )}
                       </span>
                       <div className="flex gap-2">
                         <button type="button" onClick={() => copyOrder(s)} className="px-3 py-1.5 text-sm rounded-md border border-gray-300">
