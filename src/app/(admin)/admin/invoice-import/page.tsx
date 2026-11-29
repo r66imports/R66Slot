@@ -3,6 +3,7 @@
 import { extractPdfRows, type PdfRow } from '@/lib/catalogue-import'
 import { isNsrSupplier, NSR_NO_VAT_FROM_EUR } from '@/lib/preorder-pricing'
 import { nsrSku, normalizeNsrSku } from '@/lib/nsr-sku'
+import { planWorksheetMerge, applyWorksheetMerge, type MergePlan } from '@/lib/worksheet-merge'
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useAnchoredMenu } from '@/hooks/use-anchored-menu'
@@ -1012,17 +1013,34 @@ The worksheet it created is not affected.`)) return
     finally { setCreating(false) }
   }
 
+  // Re-import onto a sheet that already has work on it: ask Overwrite vs Keep my work.
+  // See the /worksheet-reimport skill.
+  const [reimport, setReimport] = useState<{ existing: any; plan: MergePlan } | null>(null)
+
   const handleUpdate = async () => {
     if (!items.length || !currentSaved) return
     setCreating(true); setCreateError('')
     try {
-      // Fetch existing worksheet to preserve name, dates, customs etc.
       const allSheets = await fetch('/api/admin/worksheets').then(r => r.json()).catch(() => [])
       const existing = Array.isArray(allSheets) ? allSheets.find((s: any) => s.id === currentSaved.wsId) : null
-      const sheet = buildSheet(currentSaved.wsId, existing)
+      if (!existing) { setCreateError('That worksheet no longer exists — use + New Worksheet.'); return }
+      setReimport({ existing, plan: planWorksheetMerge(existing.items ?? [], items) })
+    } catch { setCreateError('Something went wrong.') }
+    finally { setCreating(false) }
+  }
+
+  const confirmReimport = async (mode: 'keep' | 'overwrite') => {
+    if (!reimport || !currentSaved) return
+    if (mode === 'overwrite' && !confirm('Overwrite the worksheet?\n\nEvery line is replaced by this invoice — retail prices, overrides and other work on the sheet are lost.')) return
+    setCreating(true); setCreateError('')
+    try {
+      const sheet = mode === 'keep'
+        ? applyWorksheetMerge(reimport.existing, reimport.plan, invoiceNumber)
+        : buildSheet(currentSaved.wsId, reimport.existing)
       const res = await fetch('/api/admin/worksheets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sheet) })
       if (res.ok) {
         await saveImportRecord(currentSaved.wsId)
+        setReimport(null)
         router.push(`/admin/worksheet?id=${currentSaved.wsId}`)
       } else { setCreateError('Failed to update worksheet.') }
     } catch { setCreateError('Something went wrong.') }
@@ -1433,6 +1451,53 @@ The worksheet it created is not affected.`)) return
               </tbody>
             </table>
           </div>
+
+          {/* Re-import choice: Keep my work (add new lines only) vs Overwrite */}
+          {reimport && (
+            <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => !creating && setReimport(null)}>
+              <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[85vh] overflow-y-auto p-6 space-y-4" onClick={e => e.stopPropagation()}>
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900">This worksheet already has work on it</h3>
+                  <p className="text-sm text-gray-500 mt-1">{reimport.existing.name}{reimport.existing.archived ? ' · archived' : ''}</p>
+                </div>
+                <ul className="text-sm text-gray-700 space-y-1">
+                  <li><b className="text-green-700">{reimport.plan.added.length}</b> new item{reimport.plan.added.length === 1 ? '' : 's'} on this invoice</li>
+                  <li><b>{reimport.plan.unchanged}</b> already on the sheet, same qty &amp; price</li>
+                  {reimport.plan.changed.length > 0 && <li><b className="text-amber-700">{reimport.plan.changed.length}</b> already on the sheet with a different qty or price</li>}
+                  {reimport.plan.notOnInvoice.length > 0 && <li><b>{reimport.plan.notOnInvoice.length}</b> on the sheet but not on this invoice</li>}
+                </ul>
+                {reimport.plan.changed.length > 0 && (
+                  <div className="text-xs bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-0.5">
+                    <p className="font-semibold text-amber-800 mb-1">Differences — Keep my work leaves these as they are on the sheet:</p>
+                    {reimport.plan.changed.map(c => (
+                      <p key={c.sku} className="text-amber-900 font-mono">
+                        {c.sku}: qty {c.sheetQty}{c.sheetQty !== c.invoiceQty ? ` → ${c.invoiceQty}` : ''}
+                        {Math.abs(c.sheetPrice - c.invoicePrice) > 0.0001 ? ` · ${currency} ${c.sheetPrice.toFixed(2)} → ${c.invoicePrice.toFixed(2)}` : ''}
+                      </p>
+                    ))}
+                  </div>
+                )}
+                {reimport.plan.added.length > 0 && (
+                  <div className="text-xs bg-green-50 border border-green-200 rounded-lg p-3 space-y-0.5">
+                    <p className="font-semibold text-green-800 mb-1">Will be added:</p>
+                    {reimport.plan.added.map(a => <p key={a.id} className="text-green-900 font-mono">{a.sku} × {a.qty}</p>)}
+                  </div>
+                )}
+                <div className="flex flex-col gap-2 pt-2">
+                  <button onClick={() => confirmReimport('keep')} disabled={creating}
+                    className="px-4 py-2.5 bg-primary text-white font-semibold rounded-xl text-sm hover:bg-primary-dark disabled:opacity-40">
+                    {creating ? '⏳ Saving…' : `✅ Keep my work — add ${reimport.plan.added.length} new item${reimport.plan.added.length === 1 ? '' : 's'}`}
+                  </button>
+                  <button onClick={() => confirmReimport('overwrite')} disabled={creating}
+                    className="px-4 py-2.5 border border-red-300 text-red-700 font-semibold rounded-xl text-sm hover:bg-red-50 disabled:opacity-40">
+                    ♻️ Overwrite worksheet with this invoice
+                  </button>
+                  <button onClick={() => setReimport(null)} disabled={creating}
+                    className="px-4 py-2 text-gray-500 text-sm hover:text-gray-700">Cancel</button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Action bar */}
           <div className="px-5 py-4 border-t border-gray-100 flex items-center justify-between gap-4 flex-wrap">
