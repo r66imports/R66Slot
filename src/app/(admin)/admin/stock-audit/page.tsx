@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import StockAdjustModal from '@/components/admin/StockAdjustModal'
+import StockAdjustmentHistory from '@/components/admin/StockAdjustmentHistory'
 
 interface InvoiceLine {
   docNumber: string
@@ -52,6 +54,18 @@ export default function StockAuditPage() {
   const [supplierFilter, setSupplierFilter] = useState('all')
   const [detail, setDetail] = useState<SkuAuditRow | null>(null)
   const [supplierNames, setSupplierNames] = useState<string[]>([])
+  const [tab, setTab] = useState<'audit' | 'history'>('audit')
+  const [historySku, setHistorySku] = useState<string | undefined>(undefined)
+  const [adjustSku, setAdjustSku] = useState<string | null>(null)
+  const [adjustInput, setAdjustInput] = useState('')
+
+  // An adjustment changes only the shelf QTY; patch it in place rather than reload the
+  // whole audit (which would blank the table and close nothing the user had open).
+  const onAdjusted = (r: { sku: string; qtyAfter: number }) => {
+    const k = r.sku.toLowerCase()
+    setData(d => d ? { ...d, rows: d.rows.map(x => x.sku.toLowerCase() === k ? { ...x, currentQty: r.qtyAfter } : x) } : d)
+    setDetail(d => d && d.sku.toLowerCase() === k ? { ...d, currentQty: r.qtyAfter } : d)
+  }
 
   const load = async () => {
     setLoading(true)
@@ -111,15 +125,51 @@ export default function StockAuditPage() {
             Total purchased vs sold vs remaining — click any row for invoice breakdown
           </p>
         </div>
-        <button
-          onClick={load}
-          disabled={loading}
-          className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700 disabled:opacity-50 transition-colors"
-        >
-          {loading ? 'Loading...' : 'Refresh'}
-        </button>
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          {/* Any SKU, not only the ones the audit lists */}
+          <input
+            type="text"
+            placeholder="SKU to adjust…"
+            value={adjustInput}
+            onChange={e => setAdjustInput(e.target.value.toUpperCase())}
+            onKeyDown={e => { if (e.key === 'Enter' && adjustInput.trim()) setAdjustSku(adjustInput.trim()) }}
+            className="w-40 px-3 py-2 border border-gray-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+          <button
+            onClick={() => adjustInput.trim() && setAdjustSku(adjustInput.trim())}
+            disabled={!adjustInput.trim()}
+            className="px-4 py-2 bg-white border border-indigo-300 text-indigo-700 rounded-lg text-sm font-semibold hover:bg-indigo-50 disabled:opacity-40"
+          >
+            Adjust Stock
+          </button>
+          <button
+            onClick={load}
+            disabled={loading}
+            className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700 disabled:opacity-50 transition-colors"
+          >
+            {loading ? 'Loading...' : 'Refresh'}
+          </button>
+        </div>
       </div>
 
+      {/* Tabs */}
+      <div className="flex gap-1 border-b border-gray-200">
+        {([['audit', 'Audit'], ['history', 'Adjustment History']] as const).map(([k, label]) => (
+          <button
+            key={k}
+            onClick={() => { setTab(k); if (k === 'history') setHistorySku(undefined) }}
+            className={`px-4 py-2 text-sm font-semibold border-b-2 -mb-px ${tab === k ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'history' && (
+        <StockAdjustmentHistory key={historySku ?? '__all__'} initialSku={historySku} />
+      )}
+
+      {tab === 'audit' && <>
       {error && (
         <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700 text-sm">{error}</div>
       )}
@@ -209,6 +259,7 @@ export default function StockAuditPage() {
                   <th className="text-right px-3 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Synced</th>
                   <th className="text-right px-3 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Reserved (SO)</th>
                   <th className="text-right px-3 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">In Stock</th>
+                  <th className="px-3 py-3"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -258,6 +309,14 @@ export default function StockAuditPage() {
                       <td className={`px-3 py-3 text-right font-bold ${row.currentQty === 0 ? 'text-red-600' : 'text-gray-900'}`}>
                         {row.currentQty}
                       </td>
+                      <td className="px-3 py-3 text-right">
+                        <button
+                          onClick={e => { e.stopPropagation(); setAdjustSku(row.sku) }}
+                          className="px-2.5 py-1 text-xs font-semibold text-indigo-700 border border-indigo-200 rounded-md hover:bg-indigo-50"
+                        >
+                          Adjust
+                        </button>
+                      </td>
                     </tr>
                   )
                 })}
@@ -294,7 +353,21 @@ export default function StockAuditPage() {
                   <h2 className="text-lg font-bold text-gray-900 mt-0.5">{detail.title}</h2>
                   {detail.supplier && <p className="text-sm text-gray-500 mt-0.5">Supplier: {detail.supplier}</p>}
                 </div>
-                <button onClick={() => setDetail(null)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setAdjustSku(detail.sku)}
+                    className="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 rounded-md hover:bg-indigo-700"
+                  >
+                    Adjust Stock
+                  </button>
+                  <button
+                    onClick={() => { setHistorySku(detail.sku.toUpperCase()); setTab('history'); setDetail(null) }}
+                    className="px-3 py-1.5 text-xs font-semibold text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50"
+                  >
+                    History
+                  </button>
+                  <button onClick={() => setDetail(null)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
+                </div>
               </div>
 
               {/* SKU stats */}
@@ -412,6 +485,11 @@ export default function StockAuditPage() {
             </div>
           </div>
         </div>
+      )}
+      </>}
+
+      {adjustSku && (
+        <StockAdjustModal sku={adjustSku} onClose={() => setAdjustSku(null)} onDone={onAdjusted} />
       )}
     </div>
   )

@@ -68,6 +68,24 @@ export const ALL_PERMISSIONS: { group: string; name: string; href: string }[] = 
   { group: 'Settings', name: 'Prompts', href: '/admin/settings/prompts' },
 ]
 
+/**
+ * Stock Adjustment choices a staff user may use (Stock Audit and the SO / Invoice
+ * pop-up). Stored in the same `permissions` array as page hrefs, but they never start
+ * with "/", so they cannot match a page path. Admin always has all three.
+ */
+export const STOCK_ADJUST_PERMISSIONS = [
+  { key: 'stock-adjust:count', reason: 'count', name: 'Stocktake (shelf count)' },
+  { key: 'stock-adjust:writeoff', reason: 'writeoff', name: 'Damaged / Lost' },
+  { key: 'stock-adjust:received', reason: 'received', name: 'Found / Received' },
+] as const
+
+export type StockAdjustReason = (typeof STOCK_ADJUST_PERMISSIONS)[number]['reason']
+
+export function canStockAdjust(role: string | null, permissions: string[], reason: StockAdjustReason): boolean {
+  if (role !== 'staff') return true
+  return permissions.includes(`stock-adjust:${reason}`)
+}
+
 /** Default permissions granted to new staff users */
 export const DEFAULT_PERMISSIONS = ['/admin/inventory', '/admin/orders']
 

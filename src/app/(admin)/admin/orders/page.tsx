@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import type { Backorder } from '@/types/backorder'
 import { useColumnResize } from '@/hooks/use-column-resize'
+import StockAdjustModal from '@/components/admin/StockAdjustModal'
 import { useAnchoredMenu } from '@/hooks/use-anchored-menu'
 import {
   settledAmount, balanceDue as calcBalanceDue, overpaymentFor,
@@ -1196,6 +1197,11 @@ function CreateDocumentModal({
   type InlineMethod = 'EFT' | 'Cash' | 'Card'
   const cfg = TAB_CFG[docType === 'quote' ? 'quotes' : docType === 'salesorder' ? 'salesorders' : 'invoices']
   const isQuote = docType === 'quote'
+  // Stock Adjustment pop-up opened from a line (packing). pickedQty = this line's units
+  // that are NOT yet off the book (document has not deducted), added back to a shelf
+  // count taken after picking. A deducted SO/INV already took them off — nothing to add.
+  const [adjustLine, setAdjustLine] = useState<{ sku: string; pickedQty?: number } | null>(null)
+  const docDeducted = !!(editDoc as any)?.stockDeducted
 
   const [form, setForm] = useState({
     docNumber: editDoc?.docNumber || '',
@@ -1701,7 +1707,7 @@ function CreateDocumentModal({
     finally { setSaving(false) }
   }
 
-  return (
+  return (<>
     <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/40 ${fullScreen ? '' : 'p-4'}`}>
       {/* Default size matches the Costing Calculator modal (max-w-4xl / max-h-90vh) */}
       <div className={`bg-white flex flex-col relative ${fullScreen ? 'w-full h-full' : 'rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh]'}`}>
@@ -2056,8 +2062,25 @@ function CreateDocumentModal({
                                 updateLine(li.id, 'qty', Math.min(v, max))
                               }}
                             />
-                            {!isQuote && enforceStockLimit && li._stockQty !== undefined && li.qty >= li._stockQty && (
-                              <div className="text-xs text-red-500 font-medium mt-0.5 text-right">{li._stockQty} in stock</div>
+                            {li._stockQty !== undefined && (
+                              <div className="flex items-center justify-end gap-1.5 mt-0.5 text-xs whitespace-nowrap">
+                                <span
+                                  className={li._stockQty < 0 || (!isQuote && enforceStockLimit && li.qty >= li._stockQty) ? 'text-red-500 font-medium' : 'text-gray-500'}
+                                  title={!isQuote && docDeducted ? 'Stock on hand after this document' : 'Stock on hand'}
+                                >
+                                  In stock {li._stockQty}
+                                </span>
+                                {lineSku(li) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setAdjustLine({ sku: lineSku(li)!, pickedQty: isQuote ? undefined : !docDeducted ? (Number(li.qty) || 0) : 0 })}
+                                    className="text-indigo-600 hover:underline font-medium"
+                                    title="Stock Adjustment"
+                                  >
+                                    Adjust
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </td>
                           <td className="px-2 py-1"><input type="number" min={0} step={0.01} className="w-full px-2 py-1.5 text-sm text-right rounded focus:outline-none focus:bg-blue-50" value={li.unitPrice} onChange={(e) => updateLine(li.id, 'unitPrice', Number(e.target.value))} /></td>
@@ -2496,6 +2519,16 @@ function CreateDocumentModal({
         )}
       </div>
     </div>
+    {adjustLine && (
+      <StockAdjustModal
+        sku={adjustLine.sku}
+        docRef={form.docNumber || undefined}
+        pickedQty={adjustLine.pickedQty}
+        onClose={() => setAdjustLine(null)}
+        onDone={(r) => setLineItems((prev) => prev.map((l) => { const s = lineSku(l); return s && sameSku(s, r.sku) ? { ...l, _stockQty: r.qtyAfter } : l }))}
+      />
+    )}
+    </>
   )
 }
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { ALL_PERMISSIONS, DEFAULT_PERMISSIONS } from '@/lib/admin-permissions'
+import { ALL_PERMISSIONS, DEFAULT_PERMISSIONS, STOCK_ADJUST_PERMISSIONS } from '@/lib/admin-permissions'
 import { useAdminAuth } from '@/lib/admin-auth-context'
 import Link from 'next/link'
 
@@ -298,8 +298,13 @@ export default function UserAccountsPage() {
                   <td className="px-4 py-3 text-gray-500">{user.email || '—'}</td>
                   <td className="px-4 py-3">
                     <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700">
-                      {user.permissions.length} page{user.permissions.length !== 1 ? 's' : ''}
+                      {user.permissions.filter(p => p.startsWith('/')).length} page{user.permissions.filter(p => p.startsWith('/')).length !== 1 ? 's' : ''}
                     </span>
+                    {user.permissions.some(p => p.startsWith('stock-adjust:')) && (
+                      <span className="ml-1 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700" title="Stock Adjustment choices this user may use">
+                        Stock adj. {user.permissions.filter(p => p.startsWith('stock-adjust:')).length}/3
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     {(() => {
@@ -478,7 +483,7 @@ export default function UserAccountsPage() {
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      onClick={() => setForm((p) => ({ ...p, permissions: ALL_PERMISSIONS.map((x) => x.href) }))}
+                      onClick={() => setForm((p) => ({ ...p, permissions: [...p.permissions.filter((x) => !x.startsWith('/')), ...ALL_PERMISSIONS.map((x) => x.href)] }))}
                       className="text-xs text-indigo-600 hover:text-indigo-800 font-medium"
                     >
                       Select all
@@ -486,7 +491,7 @@ export default function UserAccountsPage() {
                     <span className="text-gray-300">|</span>
                     <button
                       type="button"
-                      onClick={() => setForm((p) => ({ ...p, permissions: [] }))}
+                      onClick={() => setForm((p) => ({ ...p, permissions: p.permissions.filter((x) => !x.startsWith('/')) }))}
                       className="text-xs text-gray-500 hover:text-gray-700 font-medium"
                     >
                       Clear all
@@ -533,8 +538,27 @@ export default function UserAccountsPage() {
                   })}
                 </div>
                 <p className="text-xs text-gray-400 mt-2">
-                  {form.permissions.length} page{form.permissions.length !== 1 ? 's' : ''} selected
+                  {form.permissions.filter(p => p.startsWith('/')).length} page{form.permissions.filter(p => p.startsWith('/')).length !== 1 ? 's' : ''} selected
                 </p>
+              </div>
+
+              {/* Stock Adjustment choices — used by Stock Audit and the SO / Invoice pop-up */}
+              <div>
+                <h3 className="text-sm font-bold text-gray-800 mb-1">Stock Adjustments</h3>
+                <p className="text-xs text-gray-500 mb-2">Which adjustment types this user may make. Untick all to block stock adjustments.</p>
+                <div className="bg-gray-50 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {STOCK_ADJUST_PERMISSIONS.map((s) => (
+                    <label key={s.key} className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.permissions.includes(s.key)}
+                        onChange={() => togglePermission(s.key)}
+                        className="w-3.5 h-3.5 text-indigo-600 rounded"
+                      />
+                      <span className="text-xs text-gray-600">{s.name}</span>
+                    </label>
+                  ))}
+                </div>
               </div>
             </div>
 
