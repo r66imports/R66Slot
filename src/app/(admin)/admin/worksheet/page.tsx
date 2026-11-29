@@ -5,6 +5,7 @@ import { useAnchoredMenu } from '@/hooks/use-anchored-menu'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from 'next/navigation'
 import { isNsrSupplier, NSR_NO_VAT_FROM_EUR, NSR_LOW_BAND_VAT_PCT } from '@/lib/preorder-pricing'
+import { normalizeNsrSku } from '@/lib/nsr-sku'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -1100,6 +1101,7 @@ function WorksheetEditor({
 
   // ── Items ──
   function updateItem(id: string, patch: Partial<WsItem>) {
+    if (typeof patch.sku === 'string') patch = { ...patch, sku: normalizeNsrSku(patch.sku) }
     setItems((prev) => prev.map((it) => it.id === id ? { ...it, ...patch } : it))
   }
   function addItem() { setItems((prev) => [...prev, newWsItem()]) }
@@ -1249,7 +1251,9 @@ function WorksheetEditor({
     setTrackingEditMode(false)
     setSupplierInvNumber(sheet.supplierInvNumber ?? '')
     setSupplierInvDate(sheet.supplierInvDate ?? '')
-    setItems(sheet.items.length > 0 ? sheet.items.map((it) => {
+    setItems(sheet.items.length > 0 ? sheet.items.map((raw) => {
+      // NSR3041 → NSR-3041 before matching, or the line misses the product it belongs to.
+      const it = typeof raw.sku === 'string' ? { ...raw, sku: normalizeNsrSku(raw.sku) } : raw
       const prod = products.find((p) => p.sku === it.sku)
       const mappedEntity = !it.costingEntity && it.sku
         ? (skuEntityMap[it.sku.trim().toUpperCase()] as 'R66' | 'JDM' | undefined)

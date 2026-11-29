@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { blobRead, blobWrite } from '@/lib/blob-storage'
+import { normalizeNsrSku } from '@/lib/nsr-sku'
 
 const KEY = 'data/worksheets.json'
 
@@ -31,6 +32,10 @@ export async function PATCH(req: Request) {
 export async function POST(req: Request) {
   try {
     const sheet = await req.json()
+    // NSR SKUs are always NSR-<code> — NSR3041 on a sheet became a duplicate product (27 Nov 2026).
+    if (Array.isArray(sheet?.items)) {
+      sheet.items = sheet.items.map((it: any) => (it && typeof it.sku === 'string' ? { ...it, sku: normalizeNsrSku(it.sku) } : it))
+    }
     const sheets = await blobRead<any[]>(KEY, [])
     const idx = sheets.findIndex((s) => s.id === sheet.id)
     if (idx >= 0) sheets[idx] = sheet

@@ -2,6 +2,7 @@
 
 import { extractPdfRows, type PdfRow } from '@/lib/catalogue-import'
 import { isNsrSupplier, NSR_NO_VAT_FROM_EUR } from '@/lib/preorder-pricing'
+import { nsrSku, normalizeNsrSku } from '@/lib/nsr-sku'
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useAnchoredMenu } from '@/hooks/use-anchored-menu'
@@ -644,9 +645,11 @@ function looksNsr(rows: PdfRow[]): boolean {
   return /NSRSLOT\.COM|\bNSR\s+SRL\b/.test(head)
 }
 
-function nsrSku(code: string): string {
-  const bare = code.trim().toUpperCase().replace(/^NSR[\s\-]*/, '')
-  return bare ? `NSR-${bare}` : ''
+// NSR SKU format lives in @/lib/nsr-sku — nsrSku() for NSR's own bare codes, and
+// withNsrSkus() runs every parser's rows through normalizeNsrSku() so a reseller invoice
+// printing "NSR3041" (Slot Car Supply) lands on NSR-3041, never a second product.
+function withNsrSkus<T extends { sku: string }>(rows: T[]): T[] {
+  return rows.map((r) => ({ ...r, sku: normalizeNsrSku(r.sku) }))
 }
 
 function parseNsrPdf(
@@ -844,7 +847,7 @@ export default function InvoiceImportPage() {
           setInvoiceNumber(result.invoiceNumber)
           setDetectedShipping(result.totals.shipping)
           setInvoiceTotals(result.totals)
-          setItems(result.items)
+          setItems(withNsrSkus(result.items))
           return
         }
 
@@ -863,7 +866,7 @@ export default function InvoiceImportPage() {
           setInvoiceNumber(result.invoiceNumber)
           setDetectedShipping(result.totals.shipping)
           setInvoiceTotals(result.totals)
-          setItems(result.items)
+          setItems(withNsrSkus(result.items))
           return
         }
 
@@ -875,7 +878,7 @@ export default function InvoiceImportPage() {
           if (currency !== 'EUR') setCurrency('EUR')   // Sideways invoices are priced in EUR
           setInvoiceNumber(result.invoiceNumber)
           setDetectedShipping(0)
-          setItems(result.items)
+          setItems(withNsrSkus(result.items))
           return
         }
 
@@ -884,7 +887,7 @@ export default function InvoiceImportPage() {
         setParserUsed('generic')
         setInvoiceNumber(result.invoiceNumber)
         setDetectedShipping(result.shippingAmount)
-        setItems(result.items)
+        setItems(withNsrSkus(result.items))
         return
       }
 
@@ -916,7 +919,7 @@ export default function InvoiceImportPage() {
 
       if (!parsed.length) { setParseError('No line items found. Check SKU/ITEM and QTY columns have data.'); return }
       setParserUsed('generic')
-      setItems(parsed)
+      setItems(withNsrSkus(parsed))
     } catch (err: any) { setParseError(`Parse failed: ${err.message}`) }
     finally { setParsing(false) }
   }, [exchangeRate, costing, supplier, suppliers])

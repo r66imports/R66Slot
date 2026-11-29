@@ -4,6 +4,8 @@ import { db } from '@/lib/db'
 import { blobRead } from '@/lib/blob-storage'
 import { estimateFor, loadEstimateContext } from '@/lib/preorder-estimate'
 import { logStockChange } from '@/lib/stock-log'
+import { normalizeSku } from '@/lib/line-sku'
+import { normalizeNsrSku } from '@/lib/nsr-sku'
 
 export interface Product {
   id: string
@@ -249,6 +251,18 @@ export async function POST(request: Request) {
     if (!body.title?.trim()) {
       return NextResponse.json({ error: 'Product title is required' }, { status: 400 })
     }
+    // NSR SKUs are always NSR-<code>. An NSR3041 that already exists as NSR-3041 is refused
+    // rather than created as a second product for the same part (27 Nov 2026).
+    if (typeof body.sku === 'string' && body.sku.trim()) {
+      const fixed = normalizeNsrSku(normalizeSku(body.sku))
+      if (fixed !== normalizeSku(body.sku)) {
+        const dup = await db.query(`SELECT id FROM products WHERE LOWER(sku) = LOWER($1) LIMIT 1`, [fixed])
+        if (dup.rows.length > 0) {
+          return NextResponse.json({ error: `${body.sku} is NSR SKU ${fixed}, which already exists — use that product.`, existingId: dup.rows[0].id, sku: fixed }, { status: 409 })
+        }
+        body.sku = fixed
+      }
+    }
 
     const id = `prod-${Date.now()}`
     const now = new Date().toISOString()
@@ -276,7 +290,7 @@ export async function POST(request: Request) {
     `, [
       id, body.title, body.description || '',
       body.price || 0, body.compareAtPrice || null, body.costPerItem || null, body.preOrderPrice || null,
-      body.sku || '', body.barcode || '', body.brand || '', body.productType || '',
+      normalizeSku(body.sku), body.barcode || '', body.brand || '', body.productType || '', // SKU: spreadsheet quotes stripped
       body.carClass || '', body.carType || '', body.partType || '', body.scale || '',
       body.supplier || '',
       JSON.stringify(body.collections || []), JSON.stringify(body.tags || []),
@@ -462,7 +476,9 @@ export async function PUT(request: Request) {
     let updated = 0
     for (const p of body.products) {
       const now = new Date().toISOString()
-      const sku = (p.sku || '').trim()
+      // NSR3041 → NSR-3041, so the existing NSR product is updated instead of a duplicate made.
+      const sku = normalizeNsrSku((p.sku || '').trim())
+      p.sku = sku
 
       // If SKU provided, check for an existing product — update instead of inserting duplicate
       if (sku) {

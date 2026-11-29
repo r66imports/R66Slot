@@ -12,6 +12,7 @@ import {
   type ColumnMap,
   type ParsedRow,
 } from '@/lib/catalogue-import'
+import { normalizeNsrSku } from '@/lib/nsr-sku'
 import {
   calcEstRetailZAR,
   isNsrSupplier,
@@ -99,7 +100,7 @@ export default function CatalogueImportModal({
   const toRows = (parsed: ParsedRow[]): EditableRow[] =>
     parsed.map((r, i) => ({
       ...r,
-      sku: isNsr && r.sku ? nsrSku(r.sku) : r.sku,
+      sku: isNsr && r.sku ? nsrSku(r.sku) : normalizeNsrSku(r.sku),
       key: `r${i}_${r.sku}`,
       // Rows with nothing usable are unticked rather than hidden, so the count
       // in the file still reconciles with what is about to be imported.

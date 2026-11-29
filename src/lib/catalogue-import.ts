@@ -119,10 +119,7 @@ export function looksLikeSku(token: string): boolean {
  * carries the NSR- prefix. Same conversion as the Import Invoice page, so a
  * catalogue row and an invoice line for one part land on one SKU.
  */
-export function nsrSku(code: string): string {
-  const bare = (code || '').trim().toUpperCase().replace(/^NSR[\s\-]*/, '')
-  return bare ? `NSR-${bare}` : ''
-}
+export { nsrSku } from './nsr-sku'
 
 const SKU_HEADERS = ['sku', 'code', 'cod', 'codice', 'ref', 'reference', 'article', 'art', 'part', 'item', 'model', 'codigo', 'référence', 'referencia']
 const DESC_HEADERS = ['description', 'desc', 'name', 'title', 'product', 'designation', 'désignation', 'descripcion', 'descrizione', 'artikel']
