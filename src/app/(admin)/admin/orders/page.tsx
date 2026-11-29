@@ -689,7 +689,7 @@ function ViewDocumentModal({
   }, [skuKey])
 
   return (<>
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 ${adjustLine ? 'pl-[480px]' : ''}`}>
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col">
         <div className="flex items-center justify-between px-6 py-4 border-b">
           <div>
@@ -760,6 +760,7 @@ function ViewDocumentModal({
         sku={adjustLine.sku}
         docRef={data.docNumber || undefined}
         pickedQty={adjustLine.pickedQty}
+        docked
         onClose={() => setAdjustLine(null)}
         onDone={(r) => setStockQty((m) => {
           const k = Object.keys(m).find((x) => sameSku(x, r.sku))
@@ -1789,7 +1790,7 @@ function CreateDocumentModal({
   }
 
   return (<>
-    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/40 ${fullScreen ? '' : 'p-4'}`}>
+    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/40 ${fullScreen ? '' : 'p-4'} ${adjustLine ? 'pl-[480px]' : ''}`}>
       {/* Default size matches the Costing Calculator modal (max-w-4xl / max-h-90vh) */}
       <div className={`bg-white flex flex-col relative ${fullScreen ? 'w-full h-full' : 'rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh]'}`}>
         <div className="flex items-center justify-between px-6 py-4 border-b flex-shrink-0">
@@ -2605,6 +2606,7 @@ function CreateDocumentModal({
         sku={adjustLine.sku}
         docRef={form.docNumber || undefined}
         pickedQty={adjustLine.pickedQty}
+        docked
         onClose={() => setAdjustLine(null)}
         onDone={(r) => setLineItems((prev) => prev.map((l) => { const s = lineSku(l); return s && sameSku(s, r.sku) ? { ...l, _stockQty: r.qtyAfter } : l }))}
       />

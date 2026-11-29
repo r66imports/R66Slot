@@ -19,7 +19,7 @@ const REASONS: { key: Reason; label: string; hint: string; field: string }[] = [
 ]
 
 export default function StockAdjustModal({
-  sku, docRef, pickedQty, onClose, onDone,
+  sku, docRef, pickedQty, docked, onClose, onDone,
 }: {
   sku: string
   /** Document the adjustment was made from (e.g. INV0026) — goes on the log reference. */
@@ -27,6 +27,8 @@ export default function StockAdjustModal({
   /** Units of this document's line still on the book (document has not deducted). A
    *  shelf count is taken AFTER picking, so these are added back to it. */
   pickedQty?: number
+  /** Open top-left beside a document window (which moves right) instead of centred. */
+  docked?: boolean
   onClose: () => void
   onDone?: (r: { sku: string; qtyBefore: number; qtyAfter: number }) => void
 }) {
@@ -86,7 +88,7 @@ export default function StockAdjustModal({
   }
 
   return (
-    <div data-movable-popup className="fixed inset-0 z-[70] flex items-center justify-center p-4 pointer-events-none">
+    <div data-movable-popup className={`fixed inset-0 z-[70] flex p-4 pointer-events-none ${docked ? 'items-start justify-start' : 'items-center justify-center'}`}>
       <div className="pointer-events-auto bg-white rounded-xl shadow-2xl border border-gray-300 w-full max-w-md">
         <div className="flex items-center justify-between px-5 py-3 border-b border-gray-200 cursor-move bg-gray-50 rounded-t-xl">
           <div>
