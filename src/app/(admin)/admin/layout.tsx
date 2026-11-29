@@ -141,6 +141,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         { name: 'Reports', href: '/admin/reports' },
         { name: 'Stock Audit', href: '/admin/stock-audit' },
         { name: 'Checklists', href: '/admin/checklists' },
+        { name: 'Site Build Task List', href: '/admin/site-build-tasks' },
       ],
     },
     {

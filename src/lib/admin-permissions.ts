@@ -28,6 +28,7 @@ export const ALL_PERMISSIONS: { group: string; name: string; href: string }[] = 
   { group: 'Order Network', name: 'Suppliers Orders', href: '/admin/suppliers' },
   { group: 'Order Network', name: 'Work Sheet', href: '/admin/worksheet' },
   { group: 'Order Network', name: 'Checklists', href: '/admin/checklists' },
+  { group: 'Order Network', name: 'Site Build Task List', href: '/admin/site-build-tasks' },
   { group: 'Order Network', name: 'Price Lists', href: '/admin/price-lists' },
   // Business & Store
   { group: 'Business & Store', name: 'Flyer Generator', href: '/admin/social' },
