@@ -158,7 +158,9 @@ export default function StockPurchaseAnalyser({
   const [source, setSource] = useState<Source>('preorders')
   const [months, setMonths] = useState(6)
   const [topN, setTopN] = useState(50)
-  const [supplierPick, setSupplierPick] = useState('')
+  /** Suppliers to include — empty = all. */
+  const [supplierPick, setSupplierPick] = useState<string[]>([])
+  const [supplierMenu, setSupplierMenu] = useState(false)
   /** Est. profit: sell at Retail less this %. */
   const [discountPct, setDiscountPct] = useState(20)
   const [profitExVat, setProfitExVat] = useState(true)
@@ -334,7 +336,7 @@ export default function StockPurchaseAnalyser({
             ids: src === 'selected' ? ids : [],
             months,
             topN,
-            supplierId: src === 'selected' ? '' : supplierPick,
+            supplierIds: src === 'selected' ? [] : supplierPick,
           }),
         })
         const d = await res.json()
@@ -509,19 +511,52 @@ export default function StockPurchaseAnalyser({
             )}
 
             {source !== 'selected' && (
-              <label className="flex flex-col gap-1">
-                <span className="text-xs font-semibold text-gray-700 uppercase">Supplier</span>
-                <select
-                  value={supplierPick}
-                  onChange={(e) => setSupplierPick(e.target.value)}
-                  className="px-3 py-2 border border-gray-300 rounded-md min-w-[12rem]"
+              <div className="flex flex-col gap-1 relative">
+                <span className="text-xs font-semibold text-gray-700 uppercase">Suppliers</span>
+                <button
+                  type="button"
+                  onClick={() => setSupplierMenu((v) => !v)}
+                  className="px-3 py-2 border border-gray-300 rounded-md min-w-[14rem] max-w-[22rem] text-left flex items-center justify-between gap-2 bg-white"
                 >
-                  <option value="">All suppliers</option>
-                  {supplierList.map((s) => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
-                </select>
-              </label>
+                  <span className="truncate">
+                    {supplierPick.length === 0
+                      ? 'All suppliers'
+                      : supplierPick.length <= 2
+                        ? supplierList.filter((s) => supplierPick.includes(s.id)).map((s) => s.name).join(', ')
+                        : `${supplierPick.length} suppliers`}
+                  </span>
+                  <span className="text-gray-500 text-xs">{supplierMenu ? '▲' : '▼'}</span>
+                </button>
+                {supplierMenu && (
+                  <>
+                    <div className="fixed inset-0 z-10" onClick={() => setSupplierMenu(false)} />
+                    <div className="absolute top-full left-0 mt-1 z-20 w-72 max-h-80 overflow-y-auto bg-white border border-gray-300 rounded-md shadow-lg py-1">
+                      <label className="flex items-center gap-2 px-3 py-1.5 hover:bg-gray-50 cursor-pointer font-medium border-b border-gray-100">
+                        <input
+                          type="checkbox"
+                          checked={supplierPick.length === 0}
+                          onChange={() => setSupplierPick([])}
+                        />
+                        All suppliers
+                      </label>
+                      {supplierList.map((s) => (
+                        <label key={s.id} className="flex items-center gap-2 px-3 py-1.5 hover:bg-gray-50 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={supplierPick.includes(s.id)}
+                            onChange={() =>
+                              setSupplierPick((list) =>
+                                list.includes(s.id) ? list.filter((x) => x !== s.id) : [...list, s.id]
+                              )
+                            }
+                          />
+                          {s.name}
+                        </label>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
             )}
 
             <button

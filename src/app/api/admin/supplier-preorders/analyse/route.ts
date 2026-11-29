@@ -106,7 +106,7 @@ export async function PUT(request: Request) {
 /**
  * POST — analyse. Body: { source, ids?, months?, supplierId?, topN? }
  *   months     sales window (0 = all time), default 6
- *   supplierId narrow to one supplier ('' = all)
+ *   supplierIds narrow to these suppliers ([] = all)
  *   topN       most purchased SKUs to take, default 50
  * Sold = invoice lines on every invoice that is not cancelled, archived
  * included — the same rule as Accounting → Profit. Service lines are skipped.
@@ -122,7 +122,12 @@ export async function POST(request: Request) {
         : 'preorders'
     const months = Math.max(0, Number(body.months ?? 6) || 0)
     const topN = Math.max(1, Math.min(500, Number(body.topN) || 50))
-    const supplierFilter = String(body.supplierId || '').trim()
+    // Empty = every supplier. supplierId (single) still accepted.
+    const supplierFilter = new Set<string>(
+      (Array.isArray(body.supplierIds) ? body.supplierIds : [body.supplierId])
+        .map((v: unknown) => String(v || '').trim())
+        .filter(Boolean)
+    )
     const useSales = source === 'sales' || source === 'combined'
 
     const [all, moqs, rateData, contacts, savedAccounts, docs] = await Promise.all([
@@ -155,7 +160,7 @@ export async function POST(request: Request) {
     }
     const live = (Array.isArray(all) ? all : []).filter((o) => !o.deletedAt)
 
-    const inSupplier = (id: string) => !supplierFilter || id === supplierFilter
+    const inSupplier = (id: string) => supplierFilter.size === 0 || supplierFilter.has(id)
     const picked = (
       source === 'sales'
         ? []
@@ -361,10 +366,24 @@ export async function POST(request: Request) {
 
     const demandSkus = groupList.flatMap((g) => [...g.demand.keys()])
     const candidateSkus = Object.values(soldOut).flat()
-    const [skuInfo, merged] = await Promise.all([
+    // findBySkus returns at most 1000 items, so look up in batches — NSR alone
+    // has 1100+ sold-out SKUs, and one combined call silently dropped the demand
+    // lines' wholesale prices (landed R0 on every Sideways best seller).
+    const lookup = async (skus: string[]) => {
+      const out = new Map<string, Awaited<ReturnType<typeof findBySkus>> extends Map<string, infer V> ? V : never>()
+      const uniq = [...new Set(skus)]
+      for (let i = 0; i < uniq.length; i += 800) {
+        const part = await findBySkus(uniq.slice(i, i + 800))
+        for (const [k, v] of part) out.set(k, v)
+      }
+      return out
+    }
+    const [skuInfo, demandMerged, candidateMerged] = await Promise.all([
       getSkuInfo(demandSkus),
-      findBySkus([...demandSkus, ...candidateSkus]),
+      lookup(demandSkus),
+      lookup(candidateSkus),
     ])
+    const merged = new Map([...candidateMerged, ...demandMerged])
 
     const suppliers = groupList
       .map((g) => {
