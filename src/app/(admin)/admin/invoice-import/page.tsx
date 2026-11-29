@@ -574,11 +574,16 @@ function parseSlotCarSupplyPdf(
     const qtyMatch    = productCell.match(SCS_QTY_RE)
 
     if (!qtyMatch) {
-      // A long product name wraps onto its own row — description text only, no Model and
-      // no price, directly beneath the line it belongs to. Fold it back in.
-      if (items.length && productCell && !vals.sku && !vals.price && row.y - lastItemY <= 30) {
+      // A long product name wraps onto its own row directly beneath the line it belongs to,
+      // with no qty and no price. The Model column is narrow too, so a long code wraps the
+      // same way: "NSR6327BR-" on the item row, "EVO3" on this one. Fold both back in —
+      // dropping this row cut the code to NSR6327BR- and created a bogus product (27 Nov 2026).
+      // A code has no spaces, so the code fragment joins with none.
+      if (items.length && (productCell || vals.sku) && !vals.price && row.y - lastItemY <= 30) {
         const prev = items[items.length - 1]
-        prev.description = `${prev.description} ${cleanScsDescription(productCell)}`.trim()
+        if (productCell) prev.description = `${prev.description} ${cleanScsDescription(productCell)}`.trim()
+        const skuTail = stripCJK(vals.sku ?? '').replace(/\s*-?\d+(\.\d+)?\s*%\s*$/, '').replace(/\s+/g, '')
+        if (skuTail) prev.sku = `${prev.sku}${skuTail}`
         lastItemY = row.y
       }
       continue
