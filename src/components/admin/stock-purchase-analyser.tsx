@@ -141,6 +141,8 @@ interface Props {
   selectedIds: string[]
   selectedRefs: string[]
   onClearSelected: () => void
+  /** Called after a supplier order is created, so the page can reload. */
+  onOrdered?: () => void
 }
 
 export default function StockPurchaseAnalyser({
@@ -149,6 +151,7 @@ export default function StockPurchaseAnalyser({
   selectedIds,
   selectedRefs,
   onClearSelected,
+  onOrdered,
 }: Props) {
   const [analysis, setAnalysis] = useState<Analysis | null>(null)
   const [loading, setLoading] = useState(false)
@@ -173,6 +176,31 @@ export default function StockPurchaseAnalyser({
   const [supplierList, setSupplierList] = useState<{ id: string; name: string; currency: string }[]>([])
   const [moqNote, setMoqNote] = useState('')
   const [moreFor, setMoreFor] = useState<string | null>(null)
+  /** Send-to-supplier-order panel: which supplier card has it open, and its form. */
+  const [sendFor, setSendFor] = useState<string | null>(null)
+  const [sendMode, setSendMode] = useState<'new' | 'existing'>('new')
+  const [sendRef, setSendRef] = useState('')
+  const [sendName, setSendName] = useState('')
+  const [markOrdered, setMarkOrdered] = useState(true)
+  const [sending, setSending] = useState(false)
+  const [sendNote, setSendNote] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+  /** Supplier card key → ref it was sent to, for the "Sent" badge. */
+  const [sentTo, setSentTo] = useState<Record<string, string>>({})
+  const [openOrders, setOpenOrders] = useState<{ ref: string; name: string; supplierId: string; supplierName: string; lines: number }[]>([])
+
+  const loadOpenOrders = useCallback(async () => {
+    const res = await fetch('/api/admin/supplier-orders')
+    if (!res.ok) return
+    const lines: any[] = await res.json()
+    const map = new Map<string, { ref: string; name: string; supplierId: string; supplierName: string; lines: number }>()
+    for (const l of lines) {
+      if (!l.supplierOrderRef) continue
+      const cur = map.get(l.supplierOrderRef)
+      if (cur) cur.lines++
+      else map.set(l.supplierOrderRef, { ref: l.supplierOrderRef, name: l.supplierOrderName || l.supplierOrderRef, supplierId: l.supplierId || '', supplierName: l.supplierName || '', lines: 1 })
+    }
+    setOpenOrders([...map.values()])
+  }, [])
 
   const loadMoqs = useCallback(async () => {
     const res = await fetch('/api/admin/supplier-preorders/analyse')
@@ -390,16 +418,80 @@ export default function StockPurchaseAnalyser({
   }, [analysis, totalsFor])
 
   const orderRows = (s: SupplierResult) => {
-    const rows: { sku: string; description: string; qty: number; unit: number; currency: string; kind: string; item: { retailZAR: number } & Econ }[] = []
+    const rows: { sku: string; description: string; brand: string; qty: number; unit: number; currency: string; kind: string; notes: string; item: { retailZAR: number } & Econ }[] = []
+    const curNote = (c: string) => (c && c !== s.currency ? `Price in ${c}` : '')
     for (const l of s.lines) {
       const q = orderQty(s, l)
-      if (q > 0) rows.push({ sku: l.sku, description: l.description, qty: q, unit: l.wholesale, currency: l.currency, kind: 'Client', item: l })
+      if (q <= 0) continue
+      const notes = [
+        l.clients.length ? `Clients: ${l.clients.map((c) => `${c.ref} ×${c.qty}`).join(', ')}` : '',
+        l.sold ? `Best seller: sold ${l.sold}` : '',
+        l.isNewSku ? 'Client-entered SKU — confirm with supplier' : '',
+        curNote(l.currency),
+      ].filter(Boolean).join(' · ')
+      rows.push({ sku: l.sku, description: l.description, brand: l.brand, qty: q, unit: l.wholesale, currency: l.currency, kind: l.clients.length ? 'Client' : 'Best seller', notes, item: l })
     }
     const map = topups[keyOf(s)] || {}
     for (const c of s.candidates) {
-      if (map[c.sku]) rows.push({ sku: c.sku, description: c.description, qty: map[c.sku], unit: c.wholesale, currency: c.currency, kind: 'Top-up', item: c })
+      if (!map[c.sku]) continue
+      const notes = ['Top-up to MOQ', curNote(c.currency)].filter(Boolean).join(' · ')
+      rows.push({ sku: c.sku, description: c.description, brand: c.brand, qty: map[c.sku], unit: c.wholesale, currency: c.currency, kind: 'Top-up', notes, item: c })
     }
     return rows
+  }
+
+  const openSend = (s: SupplierResult) => {
+    setSendFor(keyOf(s))
+    setSendMode('new')
+    setSendRef('')
+    setSendName('')
+    setMarkOrdered(true)
+    setSendNote(null)
+    loadOpenOrders()
+  }
+
+  const sendToSupplierOrder = async (s: SupplierResult) => {
+    const rows = orderRows(s)
+    if (rows.length === 0) {
+      setSendNote({ kind: 'err', text: 'Nothing to order — every Order Qty is 0.' })
+      return
+    }
+    if (sendMode === 'existing' && !sendRef) {
+      setSendNote({ kind: 'err', text: 'Pick an order to add to.' })
+      return
+    }
+    const target = sendMode === 'existing' ? sendRef : 'a new supplier order'
+    if (!window.confirm(`Send ${rows.length} line${rows.length === 1 ? '' : 's'} to ${s.supplierName} on ${target}?`)) return
+    setSending(true)
+    setSendNote(null)
+    try {
+      const res = await fetch('/api/admin/supplier-preorders/analyse/order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          supplierId: s.supplierId,
+          supplierName: s.supplierName,
+          mode: sendMode,
+          supplierOrderRef: sendMode === 'existing' ? sendRef : undefined,
+          supplierOrderName: sendMode === 'new' ? sendName : undefined,
+          lines: rows.map((r) => ({ sku: r.sku, description: r.description, brand: r.brand, qty: r.qty, price: r.unit, notes: r.notes })),
+          preOrderIds: s.orders.map((o) => o.id),
+          markOrdered,
+        }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(d.error || 'Failed to create the supplier order')
+      setSentTo((m) => ({ ...m, [keyOf(s)]: d.supplierOrderRef }))
+      setSendNote({
+        kind: 'ok',
+        text: `${d.linesAdded} line${d.linesAdded === 1 ? '' : 's'} sent to ${d.supplierOrderRef}${d.preOrdersMarked?.length ? ` · ${d.preOrdersMarked.join(', ')} marked Ordered` : ''}.`,
+      })
+      onOrdered?.()
+    } catch (e: any) {
+      setSendNote({ kind: 'err', text: e.message || 'Failed to create the supplier order' })
+    } finally {
+      setSending(false)
+    }
   }
 
   const downloadCsv = (s: SupplierResult) => {
@@ -968,11 +1060,94 @@ export default function StockPurchaseAnalyser({
                         <button type="button" onClick={() => copyOrder(s)} className="px-3 py-1.5 text-sm rounded-md border border-gray-300">
                           Copy order
                         </button>
-                        <button type="button" onClick={() => downloadCsv(s)} className="px-3 py-1.5 text-sm font-medium rounded-md bg-gray-900 text-white">
+                        <button type="button" onClick={() => downloadCsv(s)} className="px-3 py-1.5 text-sm rounded-md border border-gray-300">
                           Download CSV
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => (sendFor === k ? setSendFor(null) : openSend(s))}
+                          className="px-3 py-1.5 text-sm font-medium rounded-md bg-amber-600 text-white hover:bg-amber-700"
+                        >
+                          📦 Send as Supplier Order
                         </button>
                       </div>
                     </div>
+                    {sentTo[k] && sendFor !== k && (
+                      <div className="border-t border-green-200 bg-green-50 px-4 py-2 text-sm text-green-800">
+                        Sent to supplier order <strong>{sentTo[k]}</strong> — see Suppliers → Supplier Orders.
+                      </div>
+                    )}
+                    {sendFor === k && (
+                      <div className="border-t border-amber-200 bg-amber-50 px-4 py-3 space-y-3 text-sm">
+                        <div className="font-semibold text-gray-900">
+                          Send {orderRows(s).length} line{orderRows(s).length === 1 ? '' : 's'} to {s.supplierName} as a supplier order
+                          <span className="ml-2 font-normal text-gray-600">
+                            {fmtMoney(t.totalCost, t.moqCur)} · {t.totalUnits} units · wholesale in the supplier&apos;s currency
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-4">
+                          <label className="flex items-center gap-2">
+                            <input type="radio" checked={sendMode === 'new'} onChange={() => setSendMode('new')} />
+                            New supplier order
+                          </label>
+                          {sendMode === 'new' && (
+                            <input
+                              value={sendName}
+                              onChange={(e) => setSendName(e.target.value)}
+                              placeholder={`${s.supplierName} — stock order ${new Date().toISOString().slice(0, 10)}`}
+                              className="px-2 py-1 border border-gray-300 rounded-md min-w-[18rem]"
+                            />
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-4">
+                          <label className="flex items-center gap-2">
+                            <input type="radio" checked={sendMode === 'existing'} onChange={() => setSendMode('existing')} />
+                            Add to an open order
+                          </label>
+                          {sendMode === 'existing' && (() => {
+                            const mine = openOrders.filter((o) =>
+                              s.supplierId ? o.supplierId === s.supplierId || o.supplierName === s.supplierName : o.supplierName === s.supplierName
+                            )
+                            return mine.length === 0 ? (
+                              <span className="text-gray-500">No open orders for {s.supplierName}.</span>
+                            ) : (
+                              <select value={sendRef} onChange={(e) => setSendRef(e.target.value)} className="px-2 py-1 border border-gray-300 rounded-md">
+                                <option value="">Select an order…</option>
+                                {mine.map((o) => (
+                                  <option key={o.ref} value={o.ref}>
+                                    {o.ref} — {o.name} ({o.lines} lines)
+                                  </option>
+                                ))}
+                              </select>
+                            )
+                          })()}
+                        </div>
+                        {s.orders.length > 0 && (
+                          <label className="flex items-center gap-2">
+                            <input type="checkbox" checked={markOrdered} onChange={(e) => setMarkOrdered(e.target.checked)} />
+                            Mark the client pre orders as Ordered ({s.orders.map((o) => o.ref).join(', ')})
+                          </label>
+                        )}
+                        {sendNote && (
+                          <div className={`rounded-md px-3 py-2 ${sendNote.kind === 'ok' ? 'bg-green-50 text-green-800 border border-green-200' : 'bg-red-50 text-red-700 border border-red-200'}`}>
+                            {sendNote.text}
+                          </div>
+                        )}
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => sendToSupplierOrder(s)}
+                            disabled={sending || (sendMode === 'existing' && !sendRef)}
+                            className="px-4 py-2 font-medium rounded-md bg-gray-900 text-white disabled:opacity-40"
+                          >
+                            {sending ? 'Sending…' : 'Create Supplier Order'}
+                          </button>
+                          <button type="button" onClick={() => setSendFor(null)} className="px-4 py-2 rounded-md border border-gray-300 bg-white">
+                            Close
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )
               })}

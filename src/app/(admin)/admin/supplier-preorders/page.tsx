@@ -1649,6 +1649,7 @@ export default function SupplierPreOrdersAdminPage() {
       <StockPurchaseAnalyser
         open={analyserOpen}
         onClose={() => setAnalyserOpen(false)}
+        onOrdered={() => load()}
         selectedIds={analyserIds}
         selectedRefs={analyserRefs}
         onClearSelected={() => {
