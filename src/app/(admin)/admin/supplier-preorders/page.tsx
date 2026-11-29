@@ -1109,6 +1109,15 @@ export default function SupplierPreOrdersAdminPage() {
                             {new Date(order.createdAt).toLocaleDateString('en-ZA')} ·{' '}
                             {order.lines.length} line{order.lines.length === 1 ? '' : 's'}
                           </span>
+                          {order.notes?.trim() && (
+                            <span
+                              className="ml-2 text-xs text-gray-600 italic inline-block max-w-[28rem] truncate align-bottom"
+                              title={order.notes}
+                              data-order-note-inline
+                            >
+                              · Note: {order.notes.trim()}
+                            </span>
+                          )}
                           {order.supplierOrderRef && (
                             <span className="ml-2 text-xs text-amber-700">
                               → {order.supplierOrderRef}
