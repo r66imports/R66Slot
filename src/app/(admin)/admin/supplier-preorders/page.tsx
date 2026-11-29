@@ -5,6 +5,7 @@ import { compareSku, formatZAR } from '@/lib/preorder-pricing'
 import { skuFromLineDescription, skuKey } from '@/lib/line-sku'
 import { documentTotal, settledAmount, balanceDue, MONEY_EPSILON } from '@/lib/payment-math'
 import { SkuPreviewModal, SkuThumb, type SkuPreviewItem } from '@/components/supplier/SkuPreview'
+import StockPurchaseAnalyser from '@/components/admin/stock-purchase-analyser'
 import type { CostingAccount, SupplierPreOrder, SupplierPreOrderLine } from '@/types/supplier-preorder'
 
 /** Lines as the GET returns them — priced against the live rate and stock on hand. */
@@ -80,6 +81,15 @@ export default function SupplierPreOrdersAdminPage() {
   const [selected, setSelected] = useState<string[]>([])
   const [mergeRef, setMergeRef] = useState('')
   const [quoteTarget, setQuoteTarget] = useState<Record<string, string>>({})
+  // Stock Purchase Analyser pop-up and the pre orders sent to it.
+  const [analyserOpen, setAnalyserOpen] = useState(false)
+  const [analyserIds, setAnalyserIds] = useState<string[]>([])
+  const [analyserRefs, setAnalyserRefs] = useState<string[]>([])
+  const sendToAnalyser = (ids: string[]) => {
+    setAnalyserIds(ids)
+    setAnalyserRefs(orders.filter((o) => ids.includes(o.id)).map((o) => o.ref))
+    setAnalyserOpen(true)
+  }
 
   /** Returns the freshly priced orders so a caller can act on them straight away. */
   const load = useCallback(async (): Promise<Order[] | null> => {
@@ -855,7 +865,16 @@ export default function SupplierPreOrdersAdminPage() {
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">Supplier Pre Orders</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold text-gray-900">Supplier Pre Orders</h1>
+          <button
+            type="button"
+            onClick={() => setAnalyserOpen(true)}
+            className="px-4 py-2 text-sm font-medium rounded-md bg-indigo-600 text-white hover:bg-indigo-700"
+          >
+            📊 Stock Purchase Analyser
+          </button>
+        </div>
         <p className="text-sm text-gray-600 mt-1">
           What clients have asked us to order. Gathered separately from our own supplier orders and
           merged into one only when you send them. <strong>Requests, not stock</strong> — only
@@ -989,6 +1008,16 @@ export default function SupplierPreOrdersAdminPage() {
               </button>
             </>
           ) : null}
+
+          {tab === 'open' && (
+            <button
+              type="button"
+              onClick={() => sendToAnalyser(selected)}
+              className="px-3 py-2 text-sm font-medium rounded-md bg-indigo-600 text-white"
+            >
+              📊 Send to Analyser
+            </button>
+          )}
 
           <div className="flex items-center gap-3 ml-auto">
             {tab === 'bin' ? (
@@ -1429,6 +1458,13 @@ export default function SupplierPreOrdersAdminPage() {
                           <div className="flex flex-wrap items-center gap-2 pt-1">
                             <button
                               type="button"
+                              onClick={() => sendToAnalyser([order.id])}
+                              className="px-3 py-2 text-sm font-medium rounded-md bg-indigo-600 text-white"
+                            >
+                              📊 Analyse
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => sendToQuote(order, 'new')}
                               disabled={busy}
                               className="px-3 py-2 text-sm font-medium rounded-md bg-purple-600 text-white disabled:opacity-40"
@@ -1601,6 +1637,16 @@ export default function SupplierPreOrdersAdminPage() {
       )}
 
       <SkuPreviewModal item={preview} onClose={() => setPreview(null)} />
+      <StockPurchaseAnalyser
+        open={analyserOpen}
+        onClose={() => setAnalyserOpen(false)}
+        selectedIds={analyserIds}
+        selectedRefs={analyserRefs}
+        onClearSelected={() => {
+          setAnalyserIds([])
+          setAnalyserRefs([])
+        }}
+      />
     </div>
   )
 }

@@ -1,0 +1,719 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { formatZAR } from '@/lib/preorder-pricing'
+
+/**
+ * Stock Purchase Analyser — pop-up on /admin/supplier-preorders.
+ *
+ * Two ways to collect data:
+ *   1. Calculate All  — every open request not yet placed with a supplier.
+ *   2. Selected       — only the pre orders sent to the analyser from the page.
+ *
+ * Groups demand per supplier, compares the order cost (wholesale, supplier
+ * currency) against that supplier's MOQ and suggests sold-out SKUs to top the
+ * order up to it. Read only — nothing here writes a pre order or stock.
+ */
+
+type MoqRule = {
+  supplierId: string
+  supplierName: string
+  basis: 'value' | 'units'
+  amount: number
+  currency: string
+  unitLabel?: string
+}
+
+type DemandLine = {
+  sku: string
+  brand: string
+  description: string
+  imageUrl: string
+  requested: number
+  inStock: number
+  onOrder: number
+  need: number
+  wholesale: number
+  currency: string
+  isNewSku: boolean
+  clients: { ref: string; clientName: string; qty: number }[]
+}
+
+type Candidate = {
+  sku: string
+  brand: string
+  description: string
+  imageUrl: string
+  wholesale: number
+  currency: string
+  retailZAR: number
+  timesRequested: number
+}
+
+type SupplierResult = {
+  supplierId: string
+  supplierName: string
+  currency: string
+  moq: MoqRule | null
+  orders: { id: string; ref: string; clientName: string; status: string; lines: number }[]
+  lines: DemandLine[]
+  candidates: Candidate[]
+}
+
+type Analysis = {
+  mode: 'all' | 'selected'
+  requestCount: number
+  suppliers: SupplierResult[]
+  rates: Record<string, number>
+  rateFetchedAt: string
+}
+
+const SYMBOL: Record<string, string> = { EUR: '€', USD: '$', GBP: '£', ZAR: 'R' }
+
+function fmtMoney(n: number, cur: string): string {
+  const v = Number.isFinite(n) ? n : 0
+  const body = v.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
+  const sym = SYMBOL[(cur || '').toUpperCase()]
+  return sym ? `${sym}${body}` : `${cur} ${body}`
+}
+
+const keyOf = (s: SupplierResult) => s.supplierId || s.supplierName
+
+interface Props {
+  open: boolean
+  onClose: () => void
+  /** Pre orders sent from the page. Empty = nothing selected. */
+  selectedIds: string[]
+  selectedRefs: string[]
+  onClearSelected: () => void
+}
+
+export default function StockPurchaseAnalyser({
+  open,
+  onClose,
+  selectedIds,
+  selectedRefs,
+  onClearSelected,
+}: Props) {
+  const [analysis, setAnalysis] = useState<Analysis | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [deductStock, setDeductStock] = useState(true)
+  /** Per supplier: SKU → order qty for demand lines (overrides the default). */
+  const [qtyEdits, setQtyEdits] = useState<Record<string, Record<string, number>>>({})
+  /** Per supplier: SKU → qty of suggested top-up items. */
+  const [topups, setTopups] = useState<Record<string, Record<string, number>>>({})
+  const [showMoq, setShowMoq] = useState(false)
+  const [moqs, setMoqs] = useState<MoqRule[]>([])
+  const [supplierList, setSupplierList] = useState<{ id: string; name: string; currency: string }[]>([])
+  const [moqNote, setMoqNote] = useState('')
+  const [moreFor, setMoreFor] = useState<string | null>(null)
+
+  const loadMoqs = useCallback(async () => {
+    const res = await fetch('/api/admin/supplier-preorders/analyse')
+    if (res.ok) {
+      const d = await res.json()
+      setMoqs(d.moqs || [])
+      setSupplierList(d.suppliers || [])
+    }
+  }, [])
+
+  useEffect(() => {
+    if (open) loadMoqs()
+  }, [open, loadMoqs])
+
+  const convert = useCallback(
+    (amount: number, from: string, to: string) => {
+      if (!analysis) return 0
+      const f = (from || '').toUpperCase()
+      const t = (to || '').toUpperCase()
+      if (f === t) return amount
+      const rf = analysis.rates[f] || 0
+      const rt = analysis.rates[t] || 0
+      if (!rf || !rt) return 0
+      return (amount * rf) / rt
+    },
+    [analysis]
+  )
+
+  const defaultQty = useCallback(
+    (l: DemandLine) => (deductStock ? l.need : l.requested),
+    [deductStock]
+  )
+
+  const orderQty = useCallback(
+    (s: SupplierResult, l: DemandLine) => {
+      const e = qtyEdits[keyOf(s)]?.[l.sku]
+      return e !== undefined ? e : defaultQty(l)
+    },
+    [qtyEdits, defaultQty]
+  )
+
+  /** Totals for one supplier: cost in its own currency, progress in the MOQ's terms. */
+  const totalsFor = useCallback(
+    (s: SupplierResult, topupMap: Record<string, number> = topups[keyOf(s)] || {}) => {
+      const moqCur = s.moq?.basis === 'value' ? s.moq.currency : s.currency
+      let demandCost = 0
+      let demandUnits = 0
+      let unpriced = 0
+      for (const l of s.lines) {
+        const q = orderQty(s, l)
+        demandUnits += q
+        if (q > 0 && !l.wholesale) unpriced++
+        demandCost += convert(q * l.wholesale, l.currency, moqCur)
+      }
+      let topupCost = 0
+      let topupUnits = 0
+      for (const c of s.candidates) {
+        const q = topupMap[c.sku] || 0
+        if (!q) continue
+        topupUnits += q
+        topupCost += convert(q * c.wholesale, c.currency, moqCur)
+      }
+      const totalCost = demandCost + topupCost
+      const totalUnits = demandUnits + topupUnits
+      const progress = s.moq ? (s.moq.basis === 'value' ? totalCost : totalUnits) : 0
+      const demandProgress = s.moq ? (s.moq.basis === 'value' ? demandCost : demandUnits) : 0
+      const shortfall = s.moq ? Math.max(0, s.moq.amount - progress) : 0
+      return {
+        moqCur,
+        demandCost,
+        demandUnits,
+        topupCost,
+        topupUnits,
+        totalCost,
+        totalUnits,
+        progress,
+        demandProgress,
+        shortfall,
+        unpriced,
+        totalZAR: convert(totalCost, moqCur, 'ZAR'),
+      }
+    },
+    [topups, orderQty, convert]
+  )
+
+  /** Suggest top-ups: one of each sold-out SKU, most-requested first, until the MOQ is met. */
+  const autoFill = useCallback(
+    (s: SupplierResult) => {
+      if (!s.moq || s.candidates.length === 0) {
+        setTopups((t) => ({ ...t, [keyOf(s)]: {} }))
+        return
+      }
+      const base = totalsFor(s, {})
+      let short = base.shortfall
+      const map: Record<string, number> = {}
+      for (let round = 0; round < 10 && short > 0.0001; round++) {
+        for (const c of s.candidates) {
+          if (short <= 0.0001) break
+          const step =
+            s.moq.basis === 'value' ? convert(c.wholesale, c.currency, s.moq.currency) : 1
+          if (step <= 0) continue
+          map[c.sku] = (map[c.sku] || 0) + 1
+          short -= step
+        }
+      }
+      setTopups((t) => ({ ...t, [keyOf(s)]: map }))
+    },
+    [totalsFor, convert]
+  )
+
+  const run = useCallback(
+    async (ids: string[]) => {
+      setLoading(true)
+      setError('')
+      try {
+        const res = await fetch('/api/admin/supplier-preorders/analyse', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids }),
+        })
+        const d = await res.json()
+        if (!res.ok) throw new Error(d.error || 'Analysis failed')
+        setAnalysis(d)
+        setQtyEdits({})
+        setTopups({})
+      } catch (e: any) {
+        setError(e.message || 'Analysis failed')
+      } finally {
+        setLoading(false)
+      }
+    },
+    []
+  )
+
+  // Auto-suggest once each fresh analysis arrives.
+  useEffect(() => {
+    if (!analysis) return
+    for (const s of analysis.suppliers) autoFill(s)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [analysis])
+
+  // Opening with pre orders sent from the page analyses those straight away.
+  useEffect(() => {
+    if (open && selectedIds.length > 0) run(selectedIds)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, selectedIds.join(',')])
+
+  const grand = useMemo(() => {
+    if (!analysis) return null
+    let zar = 0
+    let met = 0
+    let withMoq = 0
+    for (const s of analysis.suppliers) {
+      const t = totalsFor(s)
+      zar += t.totalZAR
+      if (s.moq) {
+        withMoq++
+        if (t.shortfall <= 0.0001) met++
+      }
+    }
+    return { zar, met, withMoq }
+  }, [analysis, totalsFor])
+
+  const orderRows = (s: SupplierResult) => {
+    const rows: { sku: string; description: string; qty: number; unit: number; currency: string; kind: string }[] = []
+    for (const l of s.lines) {
+      const q = orderQty(s, l)
+      if (q > 0) rows.push({ sku: l.sku, description: l.description, qty: q, unit: l.wholesale, currency: l.currency, kind: 'Client' })
+    }
+    const map = topups[keyOf(s)] || {}
+    for (const c of s.candidates) {
+      if (map[c.sku]) rows.push({ sku: c.sku, description: c.description, qty: map[c.sku], unit: c.wholesale, currency: c.currency, kind: 'Top-up' })
+    }
+    return rows
+  }
+
+  const downloadCsv = (s: SupplierResult) => {
+    const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`
+    const lines = [['SKU', 'Description', 'Qty', 'Unit Cost', 'Currency', 'Line Cost', 'Source'].map(esc).join(',')]
+    for (const r of orderRows(s)) {
+      lines.push([r.sku, r.description, r.qty, r.unit.toFixed(2), r.currency, (r.qty * r.unit).toFixed(2), r.kind].map(esc).join(','))
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `suggested-order-${s.supplierName.replace(/[^a-z0-9]+/gi, '-')}-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  }
+
+  const copyOrder = async (s: SupplierResult) => {
+    const text = [`Order — ${s.supplierName}`, ...orderRows(s).map((r) => `${r.sku}\t${r.qty}\t${r.description}`)].join('\n')
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      /* clipboard blocked — nothing to do */
+    }
+  }
+
+  const saveMoqs = async () => {
+    setMoqNote('')
+    const res = await fetch('/api/admin/supplier-preorders/analyse', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ moqs }),
+    })
+    const d = await res.json().catch(() => ({}))
+    if (res.ok) {
+      setMoqs(d.moqs || moqs)
+      setMoqNote('MOQs saved.')
+      if (analysis) run(analysis.mode === 'selected' ? selectedIds : [])
+    } else setMoqNote(d.error || 'Save failed')
+  }
+
+  if (!open) return null
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-start justify-center p-4 overflow-y-auto">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-6xl my-4">
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-3 border-b border-gray-200">
+          <div>
+            <h2 className="text-lg font-bold text-gray-900">📊 Stock Purchase Analyser</h2>
+            <p className="text-xs text-gray-500">
+              Suggested supplier orders from client pre orders, checked against each supplier&apos;s
+              MOQ on cost. Read only — nothing is ordered or changed.
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="text-gray-500 hover:text-gray-900 text-xl px-2" aria-label="Close">
+            ✕
+          </button>
+        </div>
+
+        {/* Data collection */}
+        <div className="px-5 py-4 border-b border-gray-200 grid gap-3 md:grid-cols-2">
+          <div className="border border-gray-200 rounded-md p-3">
+            <div className="text-sm font-semibold text-gray-900">1 · All Supplier Pre Orders</div>
+            <p className="text-xs text-gray-500 mt-1">
+              Every open request not yet placed with a supplier (submitted, reviewed, quoted).
+            </p>
+            <button
+              type="button"
+              onClick={() => run([])}
+              disabled={loading}
+              className="mt-2 px-3 py-2 text-sm font-medium rounded-md bg-gray-900 text-white disabled:opacity-40"
+            >
+              Calculate All
+            </button>
+          </div>
+          <div className="border border-gray-200 rounded-md p-3">
+            <div className="text-sm font-semibold text-gray-900">2 · Selected Pre Orders</div>
+            <p className="text-xs text-gray-500 mt-1">
+              {selectedRefs.length > 0
+                ? `Sent to the analyser: ${selectedRefs.join(', ')}`
+                : 'Tick pre orders on the page (or use 📊 Analyse on one) to send them here.'}
+            </p>
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                onClick={() => run(selectedIds)}
+                disabled={loading || selectedIds.length === 0}
+                className="px-3 py-2 text-sm font-medium rounded-md bg-amber-600 text-white disabled:opacity-40"
+              >
+                Analyse Selected ({selectedIds.length})
+              </button>
+              {selectedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={onClearSelected}
+                  className="px-3 py-2 text-sm rounded-md border border-gray-300 text-gray-700"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* MOQ settings */}
+        <div className="px-5 py-3 border-b border-gray-200">
+          <button type="button" onClick={() => setShowMoq((v) => !v)} className="text-sm font-medium text-gray-700">
+            {showMoq ? '▲' : '▼'} Supplier MOQs
+            <span className="ml-2 text-xs text-gray-500 font-normal">
+              {moqs.map((m) => `${m.supplierName} ${m.basis === 'value' ? fmtMoney(m.amount, m.currency) : `${m.amount} ${m.unitLabel || 'units'}`}`).join(' · ')}
+            </span>
+          </button>
+          {showMoq && (
+            <div className="mt-3 space-y-2">
+              {moqs.map((m, i) => (
+                <div key={i} className="flex flex-wrap items-center gap-2 text-sm">
+                  <select
+                    value={m.supplierId}
+                    onChange={(e) => {
+                      const s = supplierList.find((x) => x.id === e.target.value)
+                      setMoqs((list) => list.map((x, j) => (j === i ? { ...x, supplierId: e.target.value, supplierName: s?.name || x.supplierName, currency: x.basis === 'value' ? x.currency || s?.currency || 'EUR' : '' } : x)))
+                    }}
+                    className="px-2 py-1 border border-gray-300 rounded-md min-w-[12rem]"
+                  >
+                    {!supplierList.some((x) => x.id === m.supplierId) && <option value={m.supplierId}>{m.supplierName || 'Pick supplier'}</option>}
+                    {supplierList.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={m.basis}
+                    onChange={(e) => setMoqs((list) => list.map((x, j) => (j === i ? { ...x, basis: e.target.value as 'value' | 'units', currency: e.target.value === 'value' ? x.currency || 'EUR' : '', unitLabel: e.target.value === 'units' ? x.unitLabel || 'units' : undefined } : x)))}
+                    className="px-2 py-1 border border-gray-300 rounded-md"
+                  >
+                    <option value="value">Cost</option>
+                    <option value="units">Units</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={0}
+                    value={m.amount}
+                    onChange={(e) => setMoqs((list) => list.map((x, j) => (j === i ? { ...x, amount: Number(e.target.value) || 0 } : x)))}
+                    className="w-24 px-2 py-1 border border-gray-300 rounded-md text-right"
+                  />
+                  {m.basis === 'value' ? (
+                    <select
+                      value={m.currency}
+                      onChange={(e) => setMoqs((list) => list.map((x, j) => (j === i ? { ...x, currency: e.target.value } : x)))}
+                      className="px-2 py-1 border border-gray-300 rounded-md"
+                    >
+                      {['EUR', 'USD', 'GBP', 'ZAR'].map((c) => <option key={c}>{c}</option>)}
+                    </select>
+                  ) : (
+                    <input
+                      value={m.unitLabel || ''}
+                      placeholder="units"
+                      onChange={(e) => setMoqs((list) => list.map((x, j) => (j === i ? { ...x, unitLabel: e.target.value } : x)))}
+                      className="w-32 px-2 py-1 border border-gray-300 rounded-md"
+                    />
+                  )}
+                  <button type="button" onClick={() => setMoqs((list) => list.filter((_, j) => j !== i))} className="text-red-600 px-2" aria-label="Remove MOQ">
+                    🗑
+                  </button>
+                </div>
+              ))}
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setMoqs((list) => [...list, { supplierId: supplierList[0]?.id || '', supplierName: supplierList[0]?.name || '', basis: 'value', amount: 500, currency: 'EUR' }])}
+                  className="px-3 py-1.5 text-sm rounded-md border border-gray-300 text-gray-700"
+                >
+                  + Add MOQ
+                </button>
+                <button type="button" onClick={saveMoqs} className="px-3 py-1.5 text-sm font-medium rounded-md bg-gray-900 text-white">
+                  Save MOQs
+                </button>
+                {moqNote && <span className="text-xs text-gray-600">{moqNote}</span>}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Results */}
+        <div className="px-5 py-4 space-y-5">
+          {error && <div className="text-sm rounded-md px-3 py-2 bg-red-50 text-red-700 border border-red-200">{error}</div>}
+          {loading && <p className="text-sm text-gray-500">Analysing…</p>}
+          {!loading && !analysis && !error && (
+            <p className="text-sm text-gray-500">Choose how to collect the data above.</p>
+          )}
+
+          {analysis && !loading && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-gray-50 border border-gray-200 rounded-md px-4 py-3 text-sm">
+                <span>
+                  <strong>{analysis.mode === 'all' ? 'All open pre orders' : 'Selected pre orders'}</strong>
+                  {' · '}
+                  {analysis.requestCount} request{analysis.requestCount === 1 ? '' : 's'} · {analysis.suppliers.length} supplier{analysis.suppliers.length === 1 ? '' : 's'}
+                  {grand && grand.withMoq > 0 && ` · MOQ met ${grand.met}/${grand.withMoq}`}
+                </span>
+                <label className="flex items-center gap-2 text-gray-700">
+                  <input type="checkbox" checked={deductStock} onChange={(e) => { setDeductStock(e.target.checked); setQtyEdits({}) }} />
+                  Deduct stock on hand from requests
+                </label>
+                {grand && <span>Goods cost (ex shipping): <strong>{formatZAR(grand.zar)}</strong></span>}
+              </div>
+
+              {analysis.suppliers.length === 0 && (
+                <p className="text-sm text-gray-500">No open requests to analyse.</p>
+              )}
+
+              {analysis.suppliers.map((s) => {
+                const k = keyOf(s)
+                const t = totalsFor(s)
+                const met = s.moq ? t.shortfall <= 0.0001 : false
+                const pct = s.moq && s.moq.amount > 0 ? Math.min(100, (t.progress / s.moq.amount) * 100) : 0
+                const demandPct = s.moq && s.moq.amount > 0 ? Math.min(100, (t.demandProgress / s.moq.amount) * 100) : 0
+                const fmtProgress = (n: number) =>
+                  s.moq?.basis === 'units' ? `${Math.round(n)} ${s.moq.unitLabel || 'units'}` : fmtMoney(n, t.moqCur)
+                const map = topups[k] || {}
+                const chosen = s.candidates.filter((c) => map[c.sku])
+                const others = s.candidates.filter((c) => !map[c.sku])
+                return (
+                  <div key={k} className="border border-gray-200 rounded-lg overflow-hidden">
+                    <div className="px-4 py-3 bg-gray-50 border-b border-gray-200 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-semibold text-gray-900">{s.supplierName}</span>
+                          <span className="ml-2 text-xs text-gray-500">
+                            {s.orders.map((o) => o.ref).join(', ')}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 text-sm">
+                          {s.moq ? (
+                            <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${met ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-700'}`}>
+                              {met ? 'MOQ met' : `Short ${fmtProgress(t.shortfall)}`}
+                            </span>
+                          ) : (
+                            <span className="text-xs px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">No MOQ set</span>
+                          )}
+                          <span className="font-semibold">{fmtMoney(t.totalCost, t.moqCur)}</span>
+                          <span className="text-xs text-gray-500">≈ {formatZAR(t.totalZAR)}</span>
+                        </div>
+                      </div>
+                      {s.moq && (
+                        <div>
+                          <div className="h-2.5 bg-gray-200 rounded-full overflow-hidden relative">
+                            <div className={`absolute inset-y-0 left-0 ${met ? 'bg-green-300' : 'bg-amber-300'}`} style={{ width: `${pct}%` }} />
+                            <div className={`absolute inset-y-0 left-0 ${met ? 'bg-green-600' : 'bg-amber-600'}`} style={{ width: `${demandPct}%` }} />
+                          </div>
+                          <div className="flex justify-between text-xs text-gray-500 mt-1">
+                            <span>Clients {fmtProgress(t.demandProgress)} + top-ups {fmtProgress(t.progress - t.demandProgress)}</span>
+                            <span>MOQ {fmtProgress(s.moq.amount)}</span>
+                          </div>
+                        </div>
+                      )}
+                      {t.unpriced > 0 && (
+                        <p className="text-xs text-amber-700">
+                          {t.unpriced} line{t.unpriced === 1 ? ' has' : 's have'} no wholesale cost and {t.unpriced === 1 ? 'is' : 'are'} not counted in the cost.
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Client demand */}
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead className="bg-white text-xs text-gray-500 uppercase">
+                          <tr className="border-b border-gray-100">
+                            <th className="text-left px-3 py-2">SKU</th>
+                            <th className="text-left px-3 py-2">Description</th>
+                            <th className="text-left px-3 py-2">Clients</th>
+                            <th className="text-right px-3 py-2">Requested</th>
+                            <th className="text-right px-3 py-2">In Stock</th>
+                            <th className="text-right px-3 py-2">On Order</th>
+                            <th className="text-right px-3 py-2">Order Qty</th>
+                            <th className="text-right px-3 py-2">Unit Cost</th>
+                            <th className="text-right px-3 py-2">Line Cost</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100">
+                          {s.lines.map((l) => {
+                            const q = orderQty(s, l)
+                            return (
+                              <tr key={l.sku} className={q === 0 ? 'text-gray-400' : ''}>
+                                <td className="px-3 py-1.5 font-mono whitespace-nowrap">
+                                  {l.sku}
+                                  {l.isNewSku && <span className="ml-1 text-[10px] text-amber-700">new</span>}
+                                </td>
+                                <td className="px-3 py-1.5">{l.description}</td>
+                                <td className="px-3 py-1.5 text-xs" title={l.clients.map((c) => `${c.ref} ${c.clientName} × ${c.qty}`).join('\n')}>
+                                  {l.clients.length === 1 ? l.clients[0].clientName : `${l.clients.length} clients`}
+                                </td>
+                                <td className="px-3 py-1.5 text-right">{l.requested}</td>
+                                <td className="px-3 py-1.5 text-right">{l.inStock}</td>
+                                <td className="px-3 py-1.5 text-right">{l.onOrder || '—'}</td>
+                                <td className="px-3 py-1.5 text-right">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    value={q}
+                                    onChange={(e) => {
+                                      const v = Math.max(0, Math.floor(Number(e.target.value) || 0))
+                                      setQtyEdits((m) => ({ ...m, [k]: { ...(m[k] || {}), [l.sku]: v } }))
+                                    }}
+                                    className="w-16 px-1.5 py-0.5 border border-gray-300 rounded text-right text-gray-900"
+                                  />
+                                </td>
+                                <td className="px-3 py-1.5 text-right whitespace-nowrap">
+                                  {l.wholesale ? fmtMoney(l.wholesale, l.currency) : <span className="text-amber-700">no cost</span>}
+                                </td>
+                                <td className="px-3 py-1.5 text-right whitespace-nowrap">{fmtMoney(q * l.wholesale, l.currency)}</td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Suggested top-ups */}
+                    {s.moq && (
+                      <div className="border-t border-gray-200 px-4 py-3 bg-amber-50/40">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-sm font-semibold text-gray-900">
+                            Suggested top-ups to reach MOQ
+                            <span className="ml-2 text-xs font-normal text-gray-500">
+                              sold-out SKUs we carry, most-requested first
+                            </span>
+                          </div>
+                          <div className="flex gap-2">
+                            <button type="button" onClick={() => autoFill(s)} className="px-2.5 py-1 text-xs rounded-md border border-gray-300 bg-white">
+                              Auto-fill to MOQ
+                            </button>
+                            <button type="button" onClick={() => setTopups((m) => ({ ...m, [k]: {} }))} className="px-2.5 py-1 text-xs rounded-md border border-gray-300 bg-white">
+                              Clear top-ups
+                            </button>
+                          </div>
+                        </div>
+                        {s.candidates.length === 0 ? (
+                          <p className="text-xs text-gray-500 mt-2">No sold-out priced SKUs on file for this supplier — add to client lines above.</p>
+                        ) : (
+                          <>
+                            {chosen.length > 0 && (
+                              <table className="w-full text-sm mt-2">
+                                <tbody className="divide-y divide-amber-100">
+                                  {chosen.map((c) => (
+                                    <tr key={c.sku}>
+                                      <td className="px-2 py-1 font-mono whitespace-nowrap">{c.sku}</td>
+                                      <td className="px-2 py-1">{c.description}</td>
+                                      <td className="px-2 py-1 text-xs text-gray-500 whitespace-nowrap">{c.timesRequested ? `asked ${c.timesRequested}×` : ''}</td>
+                                      <td className="px-2 py-1 text-right">
+                                        <input
+                                          type="number"
+                                          min={0}
+                                          value={map[c.sku] || 0}
+                                          onChange={(e) => {
+                                            const v = Math.max(0, Math.floor(Number(e.target.value) || 0))
+                                            setTopups((m) => ({ ...m, [k]: { ...(m[k] || {}), [c.sku]: v } }))
+                                          }}
+                                          className="w-16 px-1.5 py-0.5 border border-gray-300 rounded text-right"
+                                        />
+                                      </td>
+                                      <td className="px-2 py-1 text-right whitespace-nowrap">{fmtMoney(c.wholesale, c.currency)}</td>
+                                      <td className="px-2 py-1 text-right whitespace-nowrap">{fmtMoney((map[c.sku] || 0) * c.wholesale, c.currency)}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            )}
+                            {others.length > 0 && (
+                              <div className="mt-2">
+                                <button type="button" onClick={() => setMoreFor(moreFor === k ? null : k)} className="text-xs text-gray-700 underline">
+                                  {moreFor === k ? 'Hide' : 'Show'} {others.length} more sold-out SKU{others.length === 1 ? '' : 's'}
+                                </button>
+                                {moreFor === k && (
+                                  <div className="mt-2 max-h-64 overflow-y-auto border border-gray-200 rounded bg-white">
+                                    <table className="w-full text-sm">
+                                      <tbody className="divide-y divide-gray-100">
+                                        {others.map((c) => (
+                                          <tr key={c.sku}>
+                                            <td className="px-2 py-1 font-mono whitespace-nowrap">{c.sku}</td>
+                                            <td className="px-2 py-1">{c.description}</td>
+                                            <td className="px-2 py-1 text-xs text-gray-500 whitespace-nowrap">{c.timesRequested ? `asked ${c.timesRequested}×` : ''}</td>
+                                            <td className="px-2 py-1 text-right whitespace-nowrap">{fmtMoney(c.wholesale, c.currency)}</td>
+                                            <td className="px-2 py-1 text-right">
+                                              <button
+                                                type="button"
+                                                onClick={() => setTopups((m) => ({ ...m, [k]: { ...(m[k] || {}), [c.sku]: 1 } }))}
+                                                className="px-2 py-0.5 text-xs rounded border border-gray-300"
+                                              >
+                                                + Add
+                                              </button>
+                                            </td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Totals + export */}
+                    <div className="border-t border-gray-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+                      <span className="text-gray-700">
+                        Clients {fmtMoney(t.demandCost, t.moqCur)} ({t.demandUnits} units) + top-ups{' '}
+                        {fmtMoney(t.topupCost, t.moqCur)} ({t.topupUnits} units) ={' '}
+                        <strong>{fmtMoney(t.totalCost, t.moqCur)}</strong> · {t.totalUnits} units
+                      </span>
+                      <div className="flex gap-2">
+                        <button type="button" onClick={() => copyOrder(s)} className="px-3 py-1.5 text-sm rounded-md border border-gray-300">
+                          Copy order
+                        </button>
+                        <button type="button" onClick={() => downloadCsv(s)} className="px-3 py-1.5 text-sm font-medium rounded-md bg-gray-900 text-white">
+                          Download CSV
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+              <p className="text-xs text-gray-400">
+                Costs are supplier wholesale, converted at the live rate
+                {analysis.rateFetchedAt ? ` (${new Date(analysis.rateFetchedAt).toLocaleString('en-ZA')})` : ''}. Shipping,
+                customs and VAT are not included.
+              </p>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
