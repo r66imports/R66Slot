@@ -14,26 +14,27 @@ export default function AccountLayout({
 }) {
   const pathname = usePathname()
   const [user, setUser] = useState<{ firstName: string; lastName: string; username: string; email: string } | null>(null)
+  // Rule 69 — Consignment Checklist: only clients ticked Reseller on Contacts.
+  const [showConsignment, setShowConsignment] = useState(false)
 
+  // Public pages that don't need sidebar
+  const isAuthPage = pathname === '/account/login' || pathname === '/account/register'
+
+  // The login page shares this layout, and router.push('/account') after login keeps
+  // it mounted — so these checks must re-run on leaving login/register, or a reseller
+  // whose session expired loses the Consignment Checklist link until a hard refresh.
   useEffect(() => {
+    if (isAuthPage) return
     fetch('/api/auth/me')
       .then((r) => r.ok ? r.json() : null)
       .then((data) => { if (data && !data.error) setUser(data) })
       .catch(() => {})
-  }, [])
-
-  // Rule 69 — Consignment Checklist: only clients ticked Reseller on Contacts.
-  const [showConsignment, setShowConsignment] = useState(false)
-  useEffect(() => {
     fetch('/api/account/consignment').then(async (r) => {
       if (!r.ok) return
       const d = await r.json()
       setShowConsignment(d?.isReseller === true)
     }).catch(() => {})
-  }, [])
-
-  // Public pages that don't need sidebar
-  const isAuthPage = pathname === '/account/login' || pathname === '/account/register'
+  }, [isAuthPage])
 
   if (isAuthPage) {
     return <div className="min-h-screen bg-gray-50">{children}</div>
