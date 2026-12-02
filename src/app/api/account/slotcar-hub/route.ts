@@ -63,7 +63,7 @@ function view(r: HubRequest, me: string) {
 }
 
 /**
- * GET — every hub with qty per item (Rule 71: qty only, no prices or money), plus the
+ * GET — every hub with qty per item (Rule 71: qty and price, never sales or money owed), plus the
  * requests this reseller sent and received.
  */
 export async function GET(_req: NextRequest) {
