@@ -66,11 +66,15 @@ export function useAnchoredMenu<
   // rendered on a narrower condition than the flag ("open AND there are results"),
   // and a plain RefObject gives the hook no way to notice that second condition.
   const menuNode = useRef<M | null>(null)
-  const [mounted, setMounted] = useState(false)
+  // The node itself, not a mounted flag: one menu element can be swapped for another
+  // in a single render (hovering straight from one nav group to the next), and a
+  // boolean would stay `true` across the swap - placement never re-ran, so the new
+  // menu was drawn at the previous menu's position.
+  const [mounted, setMounted] = useState<M | null>(null)
   const menuRef = useMemo(() => {
     const fn = ((node: M | null) => {
       menuNode.current = node
-      setMounted(!!node)
+      setMounted(node)
     }) as React.RefCallback<M> & { readonly current: M | null }
     Object.defineProperty(fn, 'current', { get: () => menuNode.current })
     return fn
