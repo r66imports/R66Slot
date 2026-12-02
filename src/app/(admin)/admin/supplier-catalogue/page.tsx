@@ -9,6 +9,8 @@ import {
   isLocalSupplierCurrency,
 } from '@/lib/preorder-pricing'
 import CatalogueImportModal from '@/components/admin/catalogue-import-modal'
+import SidewaysSyncPanel from '@/components/admin/sideways-sync-panel'
+import { SIDEWAYS_SUPPLIER_ID } from '@/lib/sideways-boutique'
 import type { CostingAccount, SupplierCatalogueItem } from '@/types/supplier-preorder'
 
 interface Supplier {
@@ -426,6 +428,8 @@ export default function SupplierCataloguePage() {
           </div>
         )}
       </div>
+
+      {supplier?.id === SIDEWAYS_SUPPLIER_ID && <SidewaysSyncPanel onApplied={() => loadCatalogue(selectedId)} />}
 
       {/* Catalogue rows */}
       <div className="bg-white rounded-lg shadow-sm p-5">

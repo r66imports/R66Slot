@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { blobRead, blobWrite } from '@/lib/blob-storage'
 import { GET as getStockAudit } from '@/app/api/admin/orders/stock-audit/route'
 import snapshot from '@/lib/site-build-audit-2026-11-28.json'
+import { SYNC_KEY as SIDEWAYS_SYNC_KEY, FLAG_TEXT, type SyncState } from '@/lib/sideways-boutique'
 
 /**
  * Site Build Task List — the worksheet / Excel stock audit of 28 Nov 2026 turned into a
@@ -320,8 +321,41 @@ export async function GET() {
       detail: 'Steps 3, 4 and 7 can only be closed honestly with a count. Tick when the whole shelf has been counted.',
       auto: false,
     }))
+    // ── Sideways catalogue sync — SKUs the category mapping could not place ──
+    // Re-read on every load: once the category exists (or a mapping is chosen on the
+    // Supplier Catalogue page and the scan re-classified), the row clears itself.
+    try {
+      const sync = await blobRead<SyncState | null>(SIDEWAYS_SYNC_KEY, null)
+      if (sync?.scannedAt) {
+        const flagged = sync.items.filter((i) => i.flag === 'unmatched' || i.flag === 'missing-category' || i.flag === 'no-sku')
+        const clean = new Set(sync.items.filter((i) => !i.flag).map((i) => i.sku))
+        groups.push({
+          id: 'sideways-categories', step: 10,
+          title: 'Sideways catalogue — items with no category',
+          why: `The Slotcar Boutique scan of ${fmt(sync.scannedAt)} could not put these SKUs in one of our Item Categories, or the category it wanted does not exist yet.`,
+          how: [
+            'Create the missing category (Products → Item Categories) or pick a mapping for the supplier category on Supplier Catalogue → Sideways sync.',
+            'Press Re-check there; the row ticks itself once the SKU maps.',
+          ],
+          rows: flagged.map((i) => finish({
+            key: `sideways:${i.sku || i.url}`,
+            label: i.sku || '(no SKU)',
+            detail: [
+              i.description,
+              `Supplier category: ${i.supplierPath.join(' › ') || '—'}`,
+              i.flag ? FLAG_TEXT[i.flag as keyof typeof FLAG_TEXT] : '',
+              i.suggested ? `Wanted: ${i.suggested}` : '',
+            ].filter(Boolean).join(' · '),
+            link: i.url || undefined,
+            linkLabel: 'Supplier page',
+            auto: !!i.sku && clean.has(i.sku),
+          })),
+        })
+      }
+    } catch { /* no scan yet */ }
+
     groups.push({
-      id: 'process', step: 10, title: 'Process — stop new gaps opening',
+      id: 'process', step: 11, title: 'Process — stop new gaps opening',
       why: 'Things that let the gaps above happen in the first place.',
       how: ['Work each row, then tick it with a note.'],
       rows: procRows,

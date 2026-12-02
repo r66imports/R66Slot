@@ -45,7 +45,13 @@ export interface SupplierCatalogueItem {
   currency: string
   /** Photo for a catalogue-only line (e.g. the supplier's product image). Inventory's photo wins when we carry the SKU. */
   imageUrl?: string
-  source: 'manual' | 'import' | 'inventory'
+  /** Our Item Category (product-options list). Set by the Sideways sync; blank = not decided. */
+  category?: string
+  /** The supplier's own category path, leaf last — often French ("Pneus"). */
+  supplierCategory?: string
+  /** The item's page on the supplier's site. */
+  sourceUrl?: string
+  source: 'manual' | 'import' | 'inventory' | 'sync'
   active: boolean
   createdAt: string
   updatedAt: string

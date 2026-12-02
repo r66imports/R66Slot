@@ -373,7 +373,9 @@ export async function getMergedItems(opts: {
       // A product the search already found keeps its catalogue row: categories
       // live on the product, and the catalogue still wins on price (Rule 61).
       const code = `${sku} ${itemBrand}`.toLowerCase()
-      const description = (item.description || '').toLowerCase()
+      // A catalogue-only line has no product to carry categories, so the row's own
+      // Item Category (set by the Sideways sync) is searched with the description.
+      const description = `${item.description || ''} ${item.category || ''}`.toLowerCase()
       const searchMatch =
         bySku.has(sku) ||
         words.every((w) => code.includes(w) || description.includes(singular(w)))
