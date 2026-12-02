@@ -49,6 +49,8 @@ function normalize(body: any, existing?: SupplierCatalogueItem): SupplierCatalog
     sku: (body.sku ?? existing?.sku ?? '').trim().toUpperCase(),
     description: (body.description ?? existing?.description ?? '').trim(),
     wholesalePrice: Number(body.wholesalePrice ?? existing?.wholesalePrice ?? 0) || 0,
+    // Only the Slotcar Supply update writes this; an import without it keeps the old one.
+    msrp: Number(body.msrp ?? existing?.msrp ?? 0) || 0,
     currency: (body.currency ?? existing?.currency ?? 'EUR').trim().toUpperCase(),
     // A price-list re-import carries no image, so the row keeps the one it has.
     imageUrl: String(body.imageUrl ?? existing?.imageUrl ?? '').trim(),

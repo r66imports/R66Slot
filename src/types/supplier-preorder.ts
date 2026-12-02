@@ -42,6 +42,8 @@ export interface SupplierCatalogueItem {
   description: string
   /** In the supplier's own currency, never ZAR. Admin-only — never sent to a client. */
   wholesalePrice: number
+  /** Supplier's MSRP in the same currency, as their signed-in site shows it. Admin-only. */
+  msrp?: number
   currency: string
   /** Photo for a catalogue-only line (e.g. the supplier's product image). Inventory's photo wins when we carry the SKU. */
   imageUrl?: string

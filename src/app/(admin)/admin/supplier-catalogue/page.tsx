@@ -28,6 +28,26 @@ type SortKey = 'brand' | 'sku' | 'description' | 'category' | 'wholesale' | 'ret
 /** Filter value for rows with no Item Category yet. */
 const NO_CATEGORY = '__none__'
 
+/** Only the Slotcar Supply sheet gets the signed-in price update. */
+const IS_SCS = /slot\s*cars?\s*supply/i
+
+interface ScsStatus {
+  job: { running: boolean; progress: string }
+  configured: boolean
+  report: null | {
+    startedAt: string
+    finishedAt: string | null
+    status: 'running' | 'done' | 'stopped'
+    message: string
+    total: number
+    checked: number
+    unchanged: number
+    changes: { sku: string; oldWholesale: number; newWholesale: number; oldMsrp: number; newMsrp: number }[]
+    notFound: string[]
+    noPrice: string[]
+  }
+}
+
 const blankRow = () => ({
   id: '',
   brand: '',
@@ -56,8 +76,58 @@ export default function SupplierCataloguePage() {
   const [note, setNote] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
   const [showCosting, setShowCosting] = useState(false)
   const [showImport, setShowImport] = useState(false)
+  const [scs, setScs] = useState<ScsStatus | null>(null)
+  const [showScsReport, setShowScsReport] = useState(false)
 
   const supplier = useMemo(() => suppliers.find((s) => s.id === selectedId), [suppliers, selectedId])
+  const isScs = IS_SCS.test(supplier?.name || '')
+
+  const loadScs = useCallback(async () => {
+    const res = await fetch('/api/admin/supplier-catalogue/scs-sync')
+    if (res.ok) setScs(await res.json())
+  }, [])
+
+  // Poll while an update runs; reload the sheet when it finishes.
+  useEffect(() => {
+    if (!isScs) return
+    loadScs()
+  }, [isScs, loadScs])
+  useEffect(() => {
+    if (!isScs || !scs?.job.running) return
+    const t = setInterval(async () => {
+      const res = await fetch('/api/admin/supplier-catalogue/scs-sync')
+      if (!res.ok) return
+      const next: ScsStatus = await res.json()
+      setScs(next)
+      if (!next.job.running && supplier) {
+        setShowScsReport(true)
+        loadCatalogue(supplier.id)
+      }
+    }, 5000)
+    return () => clearInterval(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isScs, scs?.job.running])
+
+  const startScs = async () => {
+    if (!window.confirm('Update wholesale and MSRP for every Slotcar Supply row from their site (signed in)? This takes about an hour and only changes existing rows.')) return
+    const res = await fetch('/api/admin/supplier-catalogue/scs-sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'start' }),
+    })
+    const out = await res.json().catch(() => ({}))
+    if (!res.ok) setNote({ kind: 'err', text: out.error || 'Could not start the update' })
+    await loadScs()
+  }
+
+  const stopScs = async () => {
+    await fetch('/api/admin/supplier-catalogue/scs-sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'stop' }),
+    })
+    await loadScs()
+  }
 
   const loadCatalogue = useCallback(async (supplierId: string) => {
     if (!supplierId) return setCatalogue([])
@@ -506,8 +576,89 @@ export default function SupplierCataloguePage() {
             >
               From Price Lists
             </button>
+            {isScs &&
+              (scs?.job.running ? (
+                <button
+                  type="button"
+                  onClick={stopScs}
+                  className="px-3 py-2 text-sm font-medium rounded-md border border-red-300 text-red-700 hover:bg-red-50"
+                >
+                  Stop update
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={startScs}
+                  disabled={busy || scs?.configured === false}
+                  title={scs?.configured === false ? 'Set SCS_USERNAME and SCS_PASSWORD on Railway' : 'Sign in to slotcarsupply.com and refresh Wholesale (YOUR PRICE) and MSRP'}
+                  className="px-3 py-2 text-sm font-medium rounded-md bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-40"
+                >
+                  Update from Slotcar Supply
+                </button>
+              ))}
           </div>
         </div>
+
+        {isScs && scs && (scs.job.running || scs.report) && (
+          <div className="mb-4 rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+            {scs.job.running ? (
+              <span>Updating from Slotcar Supply — {scs.job.progress || 'starting'}. You can leave this page; it carries on.</span>
+            ) : scs.report ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>
+                  Last update{scs.report.finishedAt ? ` ${new Date(scs.report.finishedAt).toLocaleString('en-ZA')}` : ''}:{' '}
+                  <strong>{scs.report.message}</strong>
+                </span>
+                <button type="button" onClick={() => setShowScsReport((v) => !v)} className="underline">
+                  {showScsReport ? 'Hide report' : 'Show report'}
+                </button>
+              </div>
+            ) : null}
+            {showScsReport && scs.report && !scs.job.running && (
+              <div className="mt-3 space-y-3">
+                <p>
+                  Checked {scs.report.checked} of {scs.report.total} · {scs.report.changes.length} changed ·{' '}
+                  {scs.report.unchanged} already right · {scs.report.notFound.length} not found ·{' '}
+                  {scs.report.noPrice.length} showed no price
+                </p>
+                {scs.report.changes.length > 0 && (
+                  <table className="min-w-full text-xs bg-white rounded border border-blue-100">
+                    <thead>
+                      <tr className="text-left text-gray-500">
+                        <th className="px-2 py-1">SKU</th>
+                        <th className="px-2 py-1 text-right">Wholesale was</th>
+                        <th className="px-2 py-1 text-right">Wholesale now</th>
+                        <th className="px-2 py-1 text-right">MSRP was</th>
+                        <th className="px-2 py-1 text-right">MSRP now</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {scs.report.changes.map((c) => (
+                        <tr key={c.sku} className="border-t border-blue-50">
+                          <td className="px-2 py-1 font-mono">{c.sku}</td>
+                          <td className="px-2 py-1 text-right">{c.oldWholesale.toFixed(2)}</td>
+                          <td className="px-2 py-1 text-right font-semibold">{c.newWholesale.toFixed(2)}</td>
+                          <td className="px-2 py-1 text-right">{c.oldMsrp ? c.oldMsrp.toFixed(2) : '—'}</td>
+                          <td className="px-2 py-1 text-right">{c.newMsrp ? c.newMsrp.toFixed(2) : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {scs.report.notFound.length > 0 && (
+                  <p>
+                    <strong>Not found on their site:</strong> <span className="font-mono">{scs.report.notFound.join(', ')}</span>
+                  </p>
+                )}
+                {scs.report.noPrice.length > 0 && (
+                  <p>
+                    <strong>Found but showed no price:</strong> <span className="font-mono">{scs.report.noPrice.join(', ')}</span>
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="min-w-full text-sm">
@@ -518,6 +669,7 @@ export default function SupplierCataloguePage() {
                 {sortTh('description', 'Description', 'py-2 pr-3')}
                 {sortTh('category', 'Category', 'py-2 pr-3')}
                 {sortTh('wholesale', 'Wholesale', 'py-2 pr-3 text-right')}
+                {isScs && <th className="py-2 pr-3 text-right font-medium">MSRP</th>}
                 {sortTh('retail', 'Est. Retail', 'py-2 pr-3 text-right')}
                 {sortTh('live', 'Live', 'py-2 pr-3 text-center')}
                 <th className="py-2 font-medium"></th>
@@ -580,6 +732,7 @@ export default function SupplierCataloguePage() {
                     className="w-24 px-2 py-1 border border-gray-300 rounded text-sm text-right"
                   />
                 </td>
+                {isScs && <td></td>}
                 <td className="py-2 pr-3 text-right text-gray-500">
                   {isLocalSupplierCurrency(currency)
                     ? 'From Inventory'
@@ -663,6 +816,11 @@ export default function SupplierCataloguePage() {
                     />
                     <span className="ml-1 text-xs text-gray-400">{item.currency}</span>
                   </td>
+                  {isScs && (
+                    <td className="py-2 pr-3 text-right text-gray-500" title="MSRP as Slotcar Supply's signed-in site shows it">
+                      {item.msrp ? item.msrp.toFixed(2) : '—'}
+                    </td>
+                  )}
                   <td className="py-2 pr-3 text-right font-semibold">
                     {isLocalSupplierCurrency(item.currency) ? (
                       <span className="font-normal text-gray-500" title="A local supplier pays no shipping or customs, so the client is quoted the Inventory retail price (Rule 65)">
@@ -702,7 +860,7 @@ export default function SupplierCataloguePage() {
 
               {visible.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="py-6 text-center text-sm text-gray-500">
+                  <td colSpan={isScs ? 9 : 8} className="py-6 text-center text-sm text-gray-500">
                     No items yet. Add one above, or import from Price Lists.
                   </td>
                 </tr>

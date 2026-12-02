@@ -1,0 +1,197 @@
+/**
+ * Slotcar Supply (slotcarsupply.com, Shopify) — read R66's own prices while
+ * SIGNED IN to R66's account.
+ *
+ * The rule (user, 2 Dec 2026): a supplier price is read ONLY from that
+ * supplier's site, logged in. Logged out, Slotcar Supply shows no prices, and
+ * no public feed or other site may stand in for it. So:
+ *   - login() must succeed or nothing is read;
+ *   - a page that shows no "YOUR PRICE" is treated as logged out, never guessed.
+ *
+ * What the signed-in site shows, e.g. KK01B:  "MSRP: $19.99   YOUR PRICE: $11.99"
+ *   YOUR PRICE → catalogue wholesalePrice (R66's dealer price, discount already in)
+ *   MSRP       → catalogue msrp
+ */
+
+export const SCS_BASE = 'https://www.slotcarsupply.com'
+export const SCS_SYNC_KEY = 'data/scs-sync.json'
+const UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36'
+
+export class ScsBlockedError extends Error {}
+export class ScsLoggedOutError extends Error {}
+
+class Jar {
+  private cookies = new Map<string, string>()
+  take(res: Response) {
+    const list: string[] =
+      typeof (res.headers as any).getSetCookie === 'function'
+        ? (res.headers as any).getSetCookie()
+        : (res.headers.get('set-cookie') || '').split(/,(?=\s*[A-Za-z0-9_\-]+=)/)
+    for (const c of list) {
+      const [pair] = c.split(';')
+      const eq = pair.indexOf('=')
+      if (eq > 0) this.cookies.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim())
+    }
+  }
+  header() {
+    return [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ')
+  }
+}
+
+export interface ScsSession {
+  jar: Jar
+}
+
+async function go(jar: Jar, url: string, init: RequestInit = {}) {
+  let current = url
+  let opts: RequestInit = init
+  for (let i = 0; i < 8; i++) {
+    const res = await fetch(current, {
+      ...opts,
+      redirect: 'manual',
+      cache: 'no-store',
+      headers: { 'User-Agent': UA, Cookie: jar.header(), ...(opts.headers || {}) },
+    })
+    jar.take(res)
+    if (res.status === 429 || res.status === 403) throw new ScsBlockedError(`Slotcar Supply refused the request (${res.status})`)
+    const loc = res.headers.get('location')
+    if (res.status >= 300 && res.status < 400 && loc) {
+      current = new URL(loc, current).toString()
+      opts = { method: 'GET' }
+      continue
+    }
+    return { res, finalUrl: current }
+  }
+  throw new Error('Too many redirects')
+}
+
+/** Sign in. Throws unless the account page opens afterwards. */
+export async function login(username: string, password: string): Promise<ScsSession> {
+  const jar = new Jar()
+  await go(jar, `${SCS_BASE}/account/login`)
+  const body = new URLSearchParams({
+    form_type: 'customer_login',
+    utf8: '✓',
+    'customer[email]': username,
+    'customer[password]': password,
+  })
+  await go(jar, `${SCS_BASE}/account/login`, {
+    method: 'POST',
+    body: body.toString(),
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+  })
+  const account = await go(jar, `${SCS_BASE}/account`)
+  if (!account.res.ok || /\/account\/login/.test(account.finalUrl)) {
+    throw new ScsLoggedOutError('Could not sign in to Slotcar Supply — check SCS_USERNAME / SCS_PASSWORD on Railway')
+  }
+  return { jar }
+}
+
+const norm = (s: string) => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+
+/** "Slot.it KK01B - Axle Assembly…" → KK01B: the first code-like word (has a digit). */
+export function codeFromTitle(title: string): string {
+  return (title.match(/[A-Za-z0-9][A-Za-z0-9\-./]*/g) || []).find((t) => /\d/.test(t)) || ''
+}
+
+const decode = (s: string) =>
+  s
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&#x27;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+
+const toText = (html: string) =>
+  decode(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim()
+
+const money = (s: string | undefined) => {
+  const n = Number(String(s || '').replace(/[^0-9.]/g, ''))
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0
+}
+
+export interface ScsHit {
+  title: string
+  handle: string
+  yourPrice: number
+  msrp: number
+}
+
+export interface ScsLookup {
+  sku: string
+  hit: ScsHit | null
+  /** Products on the results page whose code was not this SKU. */
+  others: string[]
+  /** Text around the first card — kept so a layout change can be diagnosed. */
+  snippet: string
+  /** True when the page showed no YOUR PRICE anywhere: we are logged out. */
+  noPricesOnPage: boolean
+}
+
+/**
+ * Search the signed-in site for one SKU and read its card:
+ * title, MSRP and YOUR PRICE. Only an exact code match counts.
+ */
+export async function lookupSku(session: ScsSession, sku: string): Promise<ScsLookup> {
+  const url = `${SCS_BASE}/search?q=${encodeURIComponent(sku)}&type=product&options%5Bprefix%5D=last`
+  const { res } = await go(session.jar, url)
+  const html = res.ok ? await res.text() : ''
+
+  // Each product card is anchored on its /products/<handle> link; a card's text
+  // runs until the next product's link.
+  const links = [...html.matchAll(/href="(?:\/collections\/[^"\/]+)?\/products\/([^"?#]+)[^"]*"/g)]
+  const seen = new Set<string>()
+  const cards: { handle: string; start: number }[] = []
+  for (const m of links) {
+    if (seen.has(m[1])) continue
+    seen.add(m[1])
+    cards.push({ handle: m[1], start: m.index || 0 })
+  }
+
+  const noPricesOnPage = !/your\s*price/i.test(toText(html))
+  const others: string[] = []
+  let snippet = ''
+  for (let i = 0; i < cards.length; i++) {
+    const end = i + 1 < cards.length ? cards[i + 1].start : Math.min(html.length, cards[i].start + 6000)
+    const text = toText(html.slice(Math.max(0, cards[i].start - 1500), end))
+    if (!snippet) snippet = text.slice(0, 600)
+    // Title: the "Brand CODE - …" line inside this card.
+    const title =
+      (text.match(/Slot\.?\s?it\s+[A-Za-z0-9][^$]*?(?=\s+(?:MSRP|Regular price|Sale price|YOUR PRICE|Vendor|\$))/i) || [])[0]?.trim() ||
+      decode(cards[i].handle.replace(/-/g, ' '))
+    const code = codeFromTitle(title)
+    if (norm(code) !== norm(sku)) {
+      if (code) others.push(code)
+      continue
+    }
+    const yourPrice = money((text.match(/YOUR\s*PRICE:?\s*\$?\s*([\d,]+\.\d{2})/i) || [])[1])
+    const msrp = money((text.match(/MSRP:?\s*(?:Regular price\s*)?\$?\s*([\d,]+\.\d{2})/i) || [])[1])
+    return { sku, hit: { title, handle: cards[i].handle, yourPrice, msrp }, others, snippet: text.slice(0, 600), noPricesOnPage }
+  }
+  return { sku, hit: null, others, snippet, noPricesOnPage }
+}
+
+export interface ScsChange {
+  sku: string
+  oldWholesale: number
+  newWholesale: number
+  oldMsrp: number
+  newMsrp: number
+}
+
+export interface ScsReport {
+  startedAt: string
+  finishedAt: string | null
+  status: 'running' | 'done' | 'stopped'
+  message: string
+  total: number
+  checked: number
+  changes: ScsChange[]
+  unchanged: number
+  notFound: string[]
+  noPrice: string[]
+}

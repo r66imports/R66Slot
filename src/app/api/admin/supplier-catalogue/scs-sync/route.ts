@@ -1,0 +1,205 @@
+import { NextResponse } from 'next/server'
+import { blobRead, blobWrite } from '@/lib/blob-storage'
+import { POST as upsertCatalogue } from '@/app/api/admin/supplier-catalogue/route'
+import {
+  login,
+  lookupSku,
+  ScsBlockedError,
+  ScsLoggedOutError,
+  SCS_SYNC_KEY,
+  type ScsChange,
+  type ScsReport,
+  type ScsSession,
+} from '@/lib/slotcar-supply'
+import type { SupplierCatalogueItem } from '@/types/supplier-preorder'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+/**
+ * "Update from Slotcar Supply" — refresh the Slotcars Supply catalogue rows from
+ * slotcarsupply.com, SIGNED IN as R66 (SCS_USERNAME / SCS_PASSWORD on Railway).
+ *
+ *   GET                          → running job + last report
+ *   POST { action: 'test', sku } → sign in, read one SKU, write nothing
+ *   POST { action: 'start' }     → background run over every existing row
+ *   POST { action: 'stop' }      → stop after the current SKU
+ *
+ * Writes ONLY existing catalogue rows of this supplier: wholesalePrice (= YOUR
+ * PRICE) and msrp. Never adds rows, never touches Inventory or stock. If sign-in
+ * fails, or the site stops showing prices, the run stops — no price is ever taken
+ * from the logged-out site (user rule, 2 Dec 2026).
+ */
+
+const CATALOGUE_KEY = 'data/supplier-catalogue.json'
+const IS_SCS = /slot\s*cars?\s*supply/i
+const BATCH = 50
+const GAP_MS = 5000
+const BLOCK_WAIT_MS = 90_000
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+const job = { running: false, stopRequested: false, progress: '' }
+
+function creds() {
+  const username = process.env.SCS_USERNAME
+  const password = process.env.SCS_PASSWORD
+  return username && password ? { username, password } : null
+}
+
+async function saveRows(rows: Partial<SupplierCatalogueItem>[]) {
+  if (rows.length === 0) return
+  const res = await upsertCatalogue(
+    new Request('http://local/api/admin/supplier-catalogue', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: rows }),
+    })
+  )
+  if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error || 'Catalogue save failed')
+}
+
+/** Lookup with two waits if the site rate-limits us. */
+async function lookupPatiently(session: ScsSession, sku: string) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await lookupSku(session, sku)
+    } catch (e) {
+      if (e instanceof ScsBlockedError && attempt < 2) {
+        job.progress = `${job.progress.split(' — ')[0]} — site busy, waiting 90s`
+        await sleep(BLOCK_WAIT_MS)
+        continue
+      }
+      throw e
+    }
+  }
+}
+
+async function run(username: string, password: string) {
+  const all = await blobRead<SupplierCatalogueItem[]>(CATALOGUE_KEY, [])
+  const rows = all.filter((r) => IS_SCS.test(r.supplierName || '') && r.sku)
+  const report: ScsReport = {
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    status: 'running',
+    message: 'Signing in',
+    total: rows.length,
+    checked: 0,
+    changes: [],
+    unchanged: 0,
+    notFound: [],
+    noPrice: [],
+  }
+  const finish = async (status: ScsReport['status'], message: string) => {
+    Object.assign(report, { status, message, finishedAt: new Date().toISOString() })
+    await blobWrite(SCS_SYNC_KEY, report)
+  }
+
+  let session: ScsSession
+  try {
+    session = await login(username, password)
+  } catch (e: any) {
+    return finish('stopped', e?.message || 'Sign-in failed — nothing was changed')
+  }
+
+  for (let start = 0; start < rows.length; start += BATCH) {
+    const batch = rows.slice(start, start + BATCH)
+    const pending: Partial<SupplierCatalogueItem>[] = []
+    for (const row of batch) {
+      if (job.stopRequested) {
+        await saveRows(pending)
+        return finish('stopped', `Stopped by admin after ${report.checked} of ${report.total}`)
+      }
+      job.progress = `Batch ${start / BATCH + 1} of ${Math.ceil(rows.length / BATCH)} — ${report.checked} of ${report.total} checked`
+      let found
+      try {
+        found = await lookupPatiently(session, row.sku)
+        // Results but no prices = the session dropped. Sign in again once.
+        if (found.hit && !found.hit.yourPrice && found.noPricesOnPage) {
+          session = await login(username, password)
+          found = await lookupPatiently(session, row.sku)
+          if (found.hit && !found.hit.yourPrice && found.noPricesOnPage) {
+            throw new ScsLoggedOutError('Slotcar Supply stopped showing prices (signed out)')
+          }
+        }
+      } catch (e: any) {
+        await saveRows(pending)
+        const why = e instanceof ScsBlockedError ? 'Slotcar Supply is blocking requests' : e?.message || 'Lookup failed'
+        return finish('stopped', `${why} — stopped after ${report.checked} of ${report.total}. Prices up to there are saved.`)
+      }
+      report.checked++
+
+      if (!found.hit) report.notFound.push(row.sku)
+      else if (!found.hit.yourPrice) report.noPrice.push(row.sku)
+      else {
+        const newWholesale = found.hit.yourPrice
+        const newMsrp = found.hit.msrp || Number(row.msrp) || 0
+        const oldWholesale = Number(row.wholesalePrice) || 0
+        const oldMsrp = Number(row.msrp) || 0
+        if (newWholesale !== oldWholesale || newMsrp !== oldMsrp) {
+          const change: ScsChange = { sku: row.sku, oldWholesale, newWholesale, oldMsrp, newMsrp }
+          report.changes.push(change)
+          pending.push({ supplierId: row.supplierId, sku: row.sku, wholesalePrice: newWholesale, msrp: newMsrp })
+        } else report.unchanged++
+      }
+      await sleep(GAP_MS)
+    }
+    await saveRows(pending)
+    report.message = `Checked ${report.checked} of ${report.total}`
+    await blobWrite(SCS_SYNC_KEY, report)
+  }
+  return finish('done', `Done — ${report.changes.length} changed, ${report.unchanged} already right`)
+}
+
+export async function GET() {
+  const report = await blobRead<ScsReport | null>(SCS_SYNC_KEY, null)
+  return NextResponse.json({ job, configured: !!creds(), report })
+}
+
+export async function POST(request: Request) {
+  try {
+    const body = await request.json().catch(() => ({}))
+    const action = String(body.action || '')
+    const c = creds()
+    if (!c && action !== 'stop') {
+      return NextResponse.json({ error: 'Set SCS_USERNAME and SCS_PASSWORD on Railway first' }, { status: 400 })
+    }
+
+    if (action === 'test') {
+      const sku = String(body.sku || 'KK01B').trim()
+      const session = await login(c!.username, c!.password)
+      const result = await lookupSku(session, sku)
+      return NextResponse.json({ ok: true, signedIn: true, result })
+    }
+
+    if (action === 'start') {
+      if (job.running) return NextResponse.json({ error: 'An update is already running', job }, { status: 409 })
+      Object.assign(job, { running: true, stopRequested: false, progress: 'Signing in' })
+      void (async () => {
+        try {
+          await run(c!.username, c!.password)
+        } catch (e: any) {
+          await blobWrite(SCS_SYNC_KEY, {
+            ...((await blobRead<ScsReport | null>(SCS_SYNC_KEY, null)) || {}),
+            status: 'stopped',
+            message: e?.message || 'Update failed',
+            finishedAt: new Date().toISOString(),
+          })
+        } finally {
+          Object.assign(job, { running: false, stopRequested: false, progress: '' })
+        }
+      })()
+      return NextResponse.json({ started: true }, { status: 202 })
+    }
+
+    if (action === 'stop') {
+      job.stopRequested = true
+      return NextResponse.json({ ok: true })
+    }
+
+    return NextResponse.json({ error: 'Unknown action' }, { status: 400 })
+  } catch (e: any) {
+    const status = e instanceof ScsLoggedOutError ? 401 : e instanceof ScsBlockedError ? 429 : 500
+    return NextResponse.json({ error: e?.message || 'Failed' }, { status })
+  }
+}
