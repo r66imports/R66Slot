@@ -7,9 +7,11 @@ import {
   accountById,
   calcEstRetailZAR,
   isLocalSupplierCurrency,
+  isNsrSupplier,
 } from '@/lib/preorder-pricing'
 import CatalogueImportModal from '@/components/admin/catalogue-import-modal'
 import SidewaysSyncPanel from '@/components/admin/sideways-sync-panel'
+import NsrSyncPanel from '@/components/admin/nsr-sync-panel'
 import { SIDEWAYS_SUPPLIER_ID } from '@/lib/sideways-boutique'
 import type { CostingAccount, SupplierCatalogueItem } from '@/types/supplier-preorder'
 
@@ -598,6 +600,8 @@ export default function SupplierCataloguePage() {
               ))}
           </div>
         </div>
+
+        {supplier && isNsrSupplier(supplier.name) && <NsrSyncPanel onFinished={() => loadCatalogue(supplier.id)} />}
 
         {isScs && scs && (scs.job.running || scs.report) && (
           <div className="mb-4 rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
