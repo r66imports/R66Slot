@@ -6,6 +6,8 @@ import {
   CONSIGNMENT_KEY, DOCS_KEY, type ConsignmentOrder, type ConsignmentLine,
   isOpenConsignmentSO, checklistFor, clientPictureFor,
 } from '@/lib/consignment'
+import { skuFromDescription } from '@/lib/profit'
+import { db } from '@/lib/db'
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production'
 
@@ -21,6 +23,20 @@ async function currentCustomer(): Promise<{ id?: string; email: string } | null>
 
 function belongsTo(doc: any, who: { id?: string; email: string }) {
   return (doc.clientEmail || '').toLowerCase() === who.email || (!!who.id && doc.customerId === who.id)
+}
+
+/** Inventory image per SKU, so each Sales Order line shows its picture like the Slotcar Hub. */
+async function imagesFor(skus: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  if (!skus.length) return out
+  try {
+    const r = await db.query(
+      `SELECT UPPER(TRIM(sku)) AS sku, image_url FROM products WHERE UPPER(TRIM(sku)) = ANY($1::text[])`,
+      [skus],
+    )
+    for (const row of r.rows) if (row.image_url && !out.has(row.sku)) out.set(row.sku, row.image_url)
+  } catch (e: any) { console.error('[account/consignment imagesFor]', e?.message) }
+  return out
 }
 
 async function isReseller(email: string): Promise<boolean> {
@@ -47,9 +63,15 @@ export async function GET(_req: NextRequest) {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map(o => ({ id: o.id, soNumber: o.soNumber, status: o.status, createdAt: o.createdAt,
         invoiceNumber: o.invoiceNumber, totalQty: o.lines.reduce((s, l) => s + l.qty, 0) }))
+    const pictures = sos.map(so => clientPictureFor(so, orders, docs))
+    const skuOf = (d: string) => skuFromDescription(d || '').toUpperCase().trim()
+    const images = await imagesFor(Array.from(new Set(pictures.flatMap(p => p.lines.map((l: any) => skuOf(l.description))).filter(Boolean))))
     return NextResponse.json({
       isReseller: true,
-      salesOrders: sos.map(so => clientPictureFor(so, orders, docs)),
+      salesOrders: pictures.map(p => ({
+        ...p,
+        lines: p.lines.map((l: any) => ({ ...l, image: images.get(skuOf(l.description)) || '' })),
+      })),
       reports: mine,
     })
   } catch (e: any) {

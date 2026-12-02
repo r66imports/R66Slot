@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { blobRead, blobReplaceArrayItem, blobRemoveArrayItem, blobAppendArrayItem } from '@/lib/blob-storage'
 import { CONSIGNMENT_KEY, DOCS_KEY, type ConsignmentOrder, type LandedCosts, lineKey, isOpenConsignmentSO, stockPictureFor, invoicesFromSO, orderDiscount } from '@/lib/consignment'
 import { skuFromDescription } from '@/lib/profit'
+import { HUB_REQUESTS_KEY, type HubRequest } from '@/lib/slotcar-hub'
 import { db } from '@/lib/db'
 import { POST as createDocument } from '@/app/api/admin/orders/documents/route'
 import { PATCH as patchDocument } from '@/app/api/admin/orders/documents/[id]/route'
@@ -11,6 +12,11 @@ import { PATCH as patchDocument } from '@/app/api/admin/orders/documents/[id]/ro
  * GET ?view=stock — every open consignment Sales Order: sent / sold (invoices from it) / still out.
  */
 export async function GET(request: Request) {
+  // Rule 71 — Slotcar Hub requests and SO → SO transfers between resellers.
+  if (new URL(request.url).searchParams.get('view') === 'hub') {
+    const reqs = await blobRead<HubRequest[]>(HUB_REQUESTS_KEY, [])
+    return NextResponse.json([...reqs].sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
+  }
   const [orders, docs] = await Promise.all([
     blobRead<ConsignmentOrder[]>(CONSIGNMENT_KEY, []),
     blobRead<any[]>(DOCS_KEY, []),

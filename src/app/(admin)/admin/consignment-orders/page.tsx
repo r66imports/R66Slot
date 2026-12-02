@@ -4,6 +4,11 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 
 interface Line { lineId: string; description: string; qty: number; unitPrice: number }
+interface HubReq {
+  id: string; description: string; qty: number; note?: string; holderName: string; requesterName: string
+  status: 'pending' | 'accepted' | 'declined' | 'cancelled'; createdAt: string; decidedAt?: string
+  fromSoNumbers?: string[]; toSoNumber?: string
+}
 interface Report {
   id: string; soId: string; soNumber: string
   clientName: string; clientEmail: string; lines: Line[]; note?: string
@@ -116,18 +121,21 @@ export default function ConsignmentOrdersPage() {
   const [busy, setBusy] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const [openSO, setOpenSO] = useState<string | null>(null)
+  const [hub, setHub] = useState<HubReq[]>([])
 
   const load = async () => {
     setError('')
     try {
-      const [r, s] = await Promise.all([
+      const [r, s, h] = await Promise.all([
         fetch('/api/admin/consignment-orders'),
         fetch('/api/admin/consignment-orders?view=stock'),
+        fetch('/api/admin/consignment-orders?view=hub'),
       ])
       if (!r.ok) throw new Error(`Could not load reported sales (${r.status})`)
       if (!s.ok) throw new Error(`Could not load consignment stock (${s.status})`)
       setReports(await r.json())
       setStock(await s.json())
+      setHub(h.ok ? await h.json() : [])
     } catch (e: any) { setError(e.message) } finally { setLoading(false) }
   }
   useEffect(() => { load() }, [])
@@ -155,7 +163,7 @@ export default function ConsignmentOrdersPage() {
   }), [reports])
 
   return (
-    <div className="p-6 max-w-6xl">
+    <div className="p-4 sm:p-6 w-full">
       <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
         <div>
           <h1 className="text-2xl font-bold">Consignment Orders</h1>
@@ -208,7 +216,8 @@ export default function ConsignmentOrdersPage() {
                     {so.totalReported > 0 && (
                       <div className="mt-1.5 text-xs font-semibold text-amber-700">{so.totalReported} reported sold, waiting to be invoiced below</div>
                     )}
-                    <div className="overflow-x-auto"><div className="mt-3 grid grid-cols-9 gap-1.5 min-w-[1100px]">
+                    {/* Portrait phone: fixed 9 columns + side scroll. Landscape phone, tablet, laptop: tiles autofit the card width (wrap when narrow). */}
+                    <div className="overflow-x-auto sm:overflow-visible landscape:overflow-visible"><div className="mt-3 grid gap-1.5 grid-cols-9 min-w-[1100px] sm:min-w-0 landscape:min-w-0 sm:grid-cols-[repeat(auto-fit,minmax(125px,1fr))] landscape:grid-cols-[repeat(auto-fit,minmax(125px,1fr))]">
                       <Tile label="Order discount" value={`${so.discountPct}%`} sub={`set by ${so.discountSource} · whole order`} />
                       <Tile label="Out — full price" value={fmt(so.outValue)} sub={`${so.totalQty} units`} />
                       <Tile label={`Out — less ${so.discountPct}%`} value={fmt(so.outValueNet)} />
@@ -336,6 +345,36 @@ export default function ConsignmentOrdersPage() {
                   </Fragment>
                 )
               })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Rule 71 — resellers move stock between their hubs; accepted = SO → SO, shelf untouched. */}
+      <h2 className="text-lg font-bold mt-8 mb-1">Slotcar Hub Transfers</h2>
+      <p className="text-xs text-gray-500 mb-3">Resellers ask each other for stock on the Slotcar Hub. When the holder accepts, the qty moves off their Sales Order onto the requester&apos;s at the same price. Inventory QTY is not touched.</p>
+      {hub.length === 0 ? (
+        <p className="text-sm text-gray-400">No hub requests yet.</p>
+      ) : (
+        <div className="overflow-x-auto bg-white rounded-lg border">
+          <table className="w-full text-sm">
+            <thead className="text-xs uppercase text-gray-400 border-b">
+              <tr>
+                <th className="text-left py-2 px-3">Date</th><th className="text-left py-2">Item</th><th className="text-right py-2 px-2">Qty</th>
+                <th className="text-left py-2 px-2">From (holder)</th><th className="text-left py-2 px-2">To (requester)</th><th className="text-right py-2 px-3">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {hub.map(r => (
+                <tr key={r.id} className="border-b last:border-0">
+                  <td className="py-2 px-3 text-gray-500 whitespace-nowrap">{new Date(r.decidedAt || r.createdAt).toLocaleDateString('en-ZA', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
+                  <td className="py-2 pr-2">{r.description}{r.note && <div className="text-xs text-gray-500">“{r.note}”</div>}</td>
+                  <td className="py-2 px-2 text-right font-semibold">{r.qty}</td>
+                  <td className="py-2 px-2 whitespace-nowrap">{r.holderName}{r.fromSoNumbers?.length ? <span className="text-gray-400 font-mono text-xs"> {r.fromSoNumbers.join(', ')}</span> : null}</td>
+                  <td className="py-2 px-2 whitespace-nowrap">{r.requesterName}{r.toSoNumber ? <span className="text-gray-400 font-mono text-xs"> {r.toSoNumber}</span> : null}</td>
+                  <td className={`py-2 px-3 text-right font-semibold capitalize ${r.status === 'accepted' ? 'text-green-600' : r.status === 'pending' ? 'text-amber-600' : 'text-gray-400'}`}>{r.status}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

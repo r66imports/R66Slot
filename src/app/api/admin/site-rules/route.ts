@@ -600,6 +600,14 @@ const DEFAULT_RULES: SiteRule[] = [
     appliesTo: ['Supplier Pre Orders', 'Suppliers'],
     category: 'Orders',
   },
+  {
+    id: 'slotcar_hub',
+    name: 'Rule 71 — Slotcar Hub: Each Reseller Location Is a Hub',
+    description: `Every reseller (Contacts Reseller tick) holding an open consignment Sales Order (Rule 69) is a HUB — the stock we sent to their location. A hub's stock = what is still on their open consignment SOs, less qtys they have reported sold and not yet been invoiced for. ACCESS: the "Slotcar Hub" button sits top-right of Account → Consignment Checklist; the page and its API are for resellers only. VISIBILITY: every reseller sees what is at every hub — qty per item, never another reseller's sales, invoices or Sales Order numbers (their own stays on the Consignment Checklist). REQUEST: a reseller with a hub of their own can ask another hub for a qty of an item, never more than that hub holds; they can withdraw it while it waits. ACCEPT: only the holder answers. Accept moves the qty OFF the holder's consignment SO(s) (oldest SO first; emptied lines drop off) ONTO the requester's newest consignment SO — added to the same item at the same price, else a new line — with skipStockAdjust, so Inventory QTY is never touched (the stock was already out on consignment). SOs that hold their stock differently (stockDeducted) never trade. If any SO fails to save, every SO already written is put back. Decline leaves both SOs as they were. MONEY FOLLOWS THE CAR: whoever holds the stock owes for it; sales still go SO → new INV invoice per reseller (Rule 69). Requests live in data/slotcar-hub-requests.json; admin sees every request and transfer under Orders → Consignment Orders → Slotcar Hub Transfers. R66Emporium runs the same as its 64 Reseller Hub (Rule 73).`,
+    active: true,
+    appliesTo: ['Sales Orders', 'My Account'],
+    category: 'Orders',
+  },
 ]
 
 export async function GET() {
