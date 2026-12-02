@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 /**
  * One way to hang a menu off a control, for every dropdown in the admin.
@@ -131,7 +131,10 @@ export function useAnchoredMenu<
     setMenuStyle(style)
   }, [anchorRef, align, gap, edge, minHeight, maxHeight, minWidth, pointX, pointY])
 
-  useEffect(() => {
+  // Layout effect, not a plain effect: placement must land before the browser
+  // paints, or every open shows a hidden frame first - felt as a lag when the
+  // mouse slides from one nav dropdown to the next.
+  useLayoutEffect(() => {
     if (!open || !mounted) {
       lastStyle.current = ''
       setMenuStyle({ position: 'fixed', top: 0, left: 0, visibility: 'hidden' })
