@@ -105,9 +105,13 @@ class Session {
       }
       const text = await res.text()
       const gate = /document\.cookie\s*=\s*"([^=";]+)=([^";]+)/.exec(text)
-      if (gate && text.length < 4000 && !this.jar.has(gate[1])) {
+      // A stale gate cookie gets re-issued with a new value — take it, but only once per value.
+      if (gate && text.length < 4000 && this.jar.get(gate[1]) !== gate[2]) {
         this.jar.set(gate[1], gate[2])
-        continue // same URL, now with the cookie
+        // Follow the page's own reload target, as the browser would.
+        const next = /location\.replace\(\s*"([^"]+)"/.exec(text)?.[1]?.replace(/\\\//g, '/')
+        if (next) target = new URL(next, target).toString()
+        continue
       }
       return { status: res.status, url: target, text }
     }
@@ -152,11 +156,34 @@ export const cleanSku = (s: string) => String(s || '').replace(/\s+/g, '').toUpp
 
 // ─────────────────────────────── Login ───────────────────────────────
 
+/** What a page actually was, for an error message the admin can send back. */
+function describe(p: { status: number; url: string; text: string }) {
+  const title = strip(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(p.text)?.[1] || '') || '(no title)'
+  const forms = (p.text.match(/<form[^>]*>/gi) || []).map((f) => attr(f, 'action') || attr(f, 'id') || 'form').slice(0, 4)
+  const gate = /document\.cookie/.test(p.text) && p.text.length < 4000 ? ' · still on the "One moment" page' : ''
+  return `HTTP ${p.status} · ${p.url.replace(/^https?:\/\/[^/]+/, '')} · "${title.slice(0, 60)}" · ${p.text.length} bytes · forms: ${forms.join(', ') || 'none'}${gate}`
+}
+
+const LOGIN_PATHS = [
+  '/gb/login?back=my-account',
+  '/gb/index.php?controller=authentication&back=my-account',
+  '/gb/connexion?back=my-account',
+  '/index.php?controller=authentication&back=my-account',
+  '/fr/connexion?back=my-account',
+]
+
 async function login(s: Session, email: string, password: string) {
-  const page = await s.fetch('/gb/index.php?controller=authentication&back=my-account')
-  const forms = page.text.match(/<form[\s\S]*?<\/form>/gi) || []
-  const form = forms.find((f) => /name\s*=\s*["']password["']/i.test(f))
-  if (!form) throw new Error('Could not find the login form on slotcar-boutique.com')
+  let page: { status: number; url: string; text: string } | null = null
+  let form: string | undefined
+  const tried: string[] = []
+  for (const path of LOGIN_PATHS) {
+    page = await s.fetch(path)
+    const forms = page.text.match(/<form[\s\S]*?<\/form>/gi) || []
+    form = forms.find((f) => /name\s*=\s*["']password["']|type\s*=\s*["']password["']/i.test(f))
+    if (form) break
+    tried.push(describe(page))
+  }
+  if (!form || !page) throw new Error(`Could not find the login form on slotcar-boutique.com. Got: ${tried.slice(0, 2).join(' | ')}`)
 
   const fields = new URLSearchParams()
   for (const tag of form.match(/<input[^>]*>/gi) || []) {
@@ -166,9 +193,15 @@ async function login(s: Session, email: string, password: string) {
     if (type === 'checkbox' || type === 'radio') continue
     fields.set(name, attr(tag, 'value'))
   }
-  fields.set('email', email)
-  fields.set('password', password)
-  fields.set('submitLogin', '1')
+  const inputs = form.match(/<input[^>]*>/gi) || []
+  const pwName = attr(inputs.find((t) => /type\s*=\s*["']password["']/i.test(t)) || '', 'name') || 'password'
+  const emailName =
+    attr(inputs.find((t) => /type\s*=\s*["']email["']|name\s*=\s*["']email["']/i.test(t)) || '', 'name') || 'email'
+  fields.set(emailName, email)
+  fields.set(pwName, password)
+  // 1.7 uses submitLogin, 1.6 SubmitLogin — the form's own button name wins.
+  const btn = /<button[^>]*name\s*=\s*["']([^"']+)["'][^>]*>/i.exec(form)?.[1]
+  fields.set(btn || 'submitLogin', '1')
   if (!fields.has('back')) fields.set('back', 'my-account')
 
   const action = attr(form.match(/<form[^>]*>/i)![0], 'action') || page.url
@@ -176,7 +209,8 @@ async function login(s: Session, email: string, password: string) {
 
   const acct = await s.fetch('/gb/index.php?controller=my-account')
   const loggedIn = /mylogout|logout|déconnexion|sign out/i.test(acct.text) && !/controller=authentication/.test(acct.url)
-  if (!loggedIn) throw new Error('Login to slotcar-boutique.com failed — check SIDEWAYS_BOUTIQUE_EMAIL / PASSWORD on Railway')
+  if (!loggedIn)
+    throw new Error(`Login to slotcar-boutique.com failed — check SIDEWAYS_BOUTIQUE_EMAIL / PASSWORD on Railway. Got: ${describe(acct)}`)
 }
 
 // ─────────────────────────────── Catalogue walk ───────────────────────────────
