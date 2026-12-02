@@ -251,6 +251,8 @@ export default function CatalogueImportModal({
             wholesalePrice: r.wholesalePrice,
             currency,
             source: 'import',
+            // Tells the save to keep a description already taken from Slotcar Supply.
+            priceListImport: true,
             active: true,
           })),
           ...(replaceSheet ? { replace: { supplierId, brand: brand.trim() } } : {}),

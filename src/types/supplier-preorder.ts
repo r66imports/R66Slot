@@ -53,6 +53,12 @@ export interface SupplierCatalogueItem {
   supplierCategory?: string
   /** The item's page on the supplier's site. */
   sourceUrl?: string
+  /**
+   * 'scs' = the description was taken once from Slotcar Supply's product title.
+   * The Slotcar Supply update never rewrites it again, and a price-list re-import
+   * keeps it, so a hand edit made after it sticks.
+   */
+  descriptionFrom?: 'scs'
   source: 'manual' | 'import' | 'inventory' | 'sync'
   active: boolean
   createdAt: string

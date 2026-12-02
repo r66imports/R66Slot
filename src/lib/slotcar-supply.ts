@@ -114,11 +114,31 @@ const money = (s: string | undefined) => {
   return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0
 }
 
+/**
+ * Product title → catalogue description.
+ * "Slot.it PT1171G25 - G25 Compound Slick Tires - pack of 4 Slot.it PT1171G25 - G25 …"
+ *   → "G25 Compound Slick Tires - pack of 4"
+ * The card prints the title twice; keep one copy, then drop "Slot.it <SKU> -".
+ * Returns '' when the title does not carry this SKU, so nothing wrong is written.
+ */
+export function descriptionFromTitle(title: string, sku: string): string {
+  const t = (title || '').replace(/\s+/g, ' ').trim()
+  const esc = sku.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&')
+  const m = t.match(new RegExp(`^(?:Slot\\.?\\s?it\\s+)?${esc}\\s*[-–—:]*\\s*(.*)$`, 'i'))
+  if (!m) return ''
+  // Cut at the repeat (full or truncated): the next "Slot.it <SKU>" or bare SKU.
+  const rest = m[1]
+  const again = rest.search(new RegExp(`(?:Slot\\.?\\s?it\\s+)?(?<![A-Za-z0-9])${esc}(?![A-Za-z0-9])`, 'i'))
+  return (again >= 0 ? rest.slice(0, again) : rest).replace(/[\s\-–—:…]+$/, '').trim()
+}
+
 export interface ScsHit {
   title: string
   handle: string
   yourPrice: number
   msrp: number
+  /** Cleaned title for the catalogue; '' when the card's title line could not be read. */
+  description: string
 }
 
 export interface ScsLookup {
@@ -160,9 +180,9 @@ export async function lookupSku(session: ScsSession, sku: string): Promise<ScsLo
     const text = toText(html.slice(Math.max(0, cards[i].start - 1500), end))
     if (!snippet) snippet = text.slice(0, 600)
     // Title: the "Brand CODE - …" line inside this card.
-    const title =
-      (text.match(/Slot\.?\s?it\s+[A-Za-z0-9][^$]*?(?=\s+(?:MSRP|Regular price|Sale price|YOUR PRICE|Vendor|\$))/i) || [])[0]?.trim() ||
-      decode(cards[i].handle.replace(/-/g, ' '))
+    const cardTitle =
+      (text.match(/Slot\.?\s?it\s+[A-Za-z0-9][^$]*?(?=\s+(?:MSRP|Regular price|Sale price|YOUR PRICE|Vendor|\$))/i) || [])[0]?.trim() || ''
+    const title = cardTitle || decode(cards[i].handle.replace(/-/g, ' '))
     const code = codeFromTitle(title)
     if (norm(code) !== norm(sku)) {
       if (code) others.push(code)
@@ -170,7 +190,9 @@ export async function lookupSku(session: ScsSession, sku: string): Promise<ScsLo
     }
     const yourPrice = money((text.match(/YOUR\s*PRICE:?\s*\$?\s*([\d,]+\.\d{2})/i) || [])[1])
     const msrp = money((text.match(/MSRP:?\s*(?:Regular price\s*)?\$?\s*([\d,]+\.\d{2})/i) || [])[1])
-    return { sku, hit: { title, handle: cards[i].handle, yourPrice, msrp }, others, snippet: text.slice(0, 600), noPricesOnPage }
+    // Never a description off the lower-case URL handle — only the real title line.
+    const description = cardTitle ? descriptionFromTitle(cardTitle, sku) : ''
+    return { sku, hit: { title, handle: cards[i].handle, yourPrice, msrp, description }, others, snippet: text.slice(0, 600), noPricesOnPage }
   }
   return { sku, hit: null, others, snippet, noPricesOnPage }
 }
@@ -183,6 +205,12 @@ export interface ScsChange {
   newMsrp: number
 }
 
+export interface ScsDescriptionChange {
+  sku: string
+  oldDescription: string
+  newDescription: string
+}
+
 export interface ScsReport {
   startedAt: string
   finishedAt: string | null
@@ -191,6 +219,8 @@ export interface ScsReport {
   total: number
   checked: number
   changes: ScsChange[]
+  /** Descriptions taken from Slotcar Supply this run (once per row, ever). */
+  descriptions?: ScsDescriptionChange[]
   unchanged: number
   notFound: string[]
   noPrice: string[]

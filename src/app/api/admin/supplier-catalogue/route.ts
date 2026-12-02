@@ -47,7 +47,15 @@ function normalize(body: any, existing?: SupplierCatalogueItem): SupplierCatalog
     supplierName: (body.supplierName ?? existing?.supplierName ?? '').trim(),
     brand: (body.brand ?? existing?.brand ?? '').trim(),
     sku: (body.sku ?? existing?.sku ?? '').trim().toUpperCase(),
-    description: (body.description ?? existing?.description ?? '').trim(),
+    // A price-list re-import never overwrites a description taken from Slotcar Supply.
+    // The Slotcar Supply run sends descriptionWas (what it read at the start); if an
+    // admin edited the row since, their edit stands.
+    description: ((body.priceListImport && existing?.descriptionFrom === 'scs') ||
+    (body.descriptionWas !== undefined && existing && (existing.description || '').trim() !== String(body.descriptionWas).trim())
+      ? existing!.description
+      : body.description ?? existing?.description ?? ''
+    ).trim(),
+    ...((body.descriptionFrom ?? existing?.descriptionFrom) === 'scs' ? { descriptionFrom: 'scs' as const } : {}),
     wholesalePrice: Number(body.wholesalePrice ?? existing?.wholesalePrice ?? 0) || 0,
     // Only the Slotcar Supply update writes this; an import without it keeps the old one.
     msrp: Number(body.msrp ?? existing?.msrp ?? 0) || 0,

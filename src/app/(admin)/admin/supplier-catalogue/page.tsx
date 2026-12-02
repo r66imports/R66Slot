@@ -45,6 +45,7 @@ interface ScsStatus {
     checked: number
     unchanged: number
     changes: { sku: string; oldWholesale: number; newWholesale: number; oldMsrp: number; newMsrp: number }[]
+    descriptions?: { sku: string; oldDescription: string; newDescription: string }[]
     notFound: string[]
     noPrice: string[]
   }
@@ -111,7 +112,7 @@ export default function SupplierCataloguePage() {
   }, [isScs, scs?.job.running])
 
   const startScs = async () => {
-    if (!window.confirm('Update wholesale and MSRP for every Slotcar Supply row from their site (signed in)? This takes about an hour and only changes existing rows.')) return
+    if (!window.confirm('Update wholesale and MSRP for every Slotcar Supply row from their site (signed in)? Rows that have never had it also get their description from the Slotcar Supply product title. This takes about an hour and only changes existing rows.')) return
     const res = await fetch('/api/admin/supplier-catalogue/scs-sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -623,7 +624,7 @@ export default function SupplierCataloguePage() {
                 <p>
                   Checked {scs.report.checked} of {scs.report.total} · {scs.report.changes.length} changed ·{' '}
                   {scs.report.unchanged} already right · {scs.report.notFound.length} not found ·{' '}
-                  {scs.report.noPrice.length} showed no price
+                  {scs.report.noPrice.length} showed no price · {scs.report.descriptions?.length || 0} descriptions updated
                 </p>
                 {scs.report.changes.length > 0 && (
                   <table className="min-w-full text-xs bg-white rounded border border-blue-100">
@@ -644,6 +645,26 @@ export default function SupplierCataloguePage() {
                           <td className="px-2 py-1 text-right font-semibold">{c.newWholesale.toFixed(2)}</td>
                           <td className="px-2 py-1 text-right">{c.oldMsrp ? c.oldMsrp.toFixed(2) : '—'}</td>
                           <td className="px-2 py-1 text-right">{c.newMsrp ? c.newMsrp.toFixed(2) : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {(scs.report.descriptions?.length || 0) > 0 && (
+                  <table className="min-w-full text-xs bg-white rounded border border-blue-100">
+                    <thead>
+                      <tr className="text-left text-gray-500">
+                        <th className="px-2 py-1">SKU</th>
+                        <th className="px-2 py-1">Description was</th>
+                        <th className="px-2 py-1">Description now</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {scs.report.descriptions!.map((d) => (
+                        <tr key={d.sku} className="border-t border-blue-50">
+                          <td className="px-2 py-1 font-mono">{d.sku}</td>
+                          <td className="px-2 py-1 text-gray-500">{d.oldDescription || '—'}</td>
+                          <td className="px-2 py-1 font-semibold">{d.newDescription}</td>
                         </tr>
                       ))}
                     </tbody>

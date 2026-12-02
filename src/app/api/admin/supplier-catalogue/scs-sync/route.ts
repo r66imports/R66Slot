@@ -26,7 +26,8 @@ export const dynamic = 'force-dynamic'
  *   POST { action: 'stop' }      → stop after the current SKU
  *
  * Writes ONLY existing catalogue rows of this supplier: wholesalePrice (= YOUR
- * PRICE) and msrp. Never adds rows, never touches Inventory or stock. If sign-in
+ * PRICE), msrp, and — once per row, ever — the description from the product
+ * title (descriptionFrom: 'scs' marks it done). Never adds rows, never touches Inventory or stock. If sign-in
  * fails, or the site stops showing prices, the run stops — no price is ever taken
  * from the logged-out site (user rule, 2 Dec 2026).
  */
@@ -47,7 +48,7 @@ function creds() {
   return username && password ? { username, password } : null
 }
 
-async function saveRows(rows: Partial<SupplierCatalogueItem>[]) {
+async function saveRows(rows: (Partial<SupplierCatalogueItem> & { descriptionWas?: string })[]) {
   if (rows.length === 0) return
   const res = await upsertCatalogue(
     new Request('http://local/api/admin/supplier-catalogue', {
@@ -86,6 +87,7 @@ async function run(username: string, password: string) {
     total: rows.length,
     checked: 0,
     changes: [],
+    descriptions: [],
     unchanged: 0,
     notFound: [],
     noPrice: [],
@@ -104,7 +106,7 @@ async function run(username: string, password: string) {
 
   for (let start = 0; start < rows.length; start += BATCH) {
     const batch = rows.slice(start, start + BATCH)
-    const pending: Partial<SupplierCatalogueItem>[] = []
+    const pending: (Partial<SupplierCatalogueItem> & { descriptionWas?: string })[] = []
     for (const row of batch) {
       if (job.stopRequested) {
         await saveRows(pending)
@@ -130,17 +132,37 @@ async function run(username: string, password: string) {
       report.checked++
 
       if (!found.hit) report.notFound.push(row.sku)
-      else if (!found.hit.yourPrice) report.noPrice.push(row.sku)
       else {
-        const newWholesale = found.hit.yourPrice
-        const newMsrp = found.hit.msrp || Number(row.msrp) || 0
-        const oldWholesale = Number(row.wholesalePrice) || 0
-        const oldMsrp = Number(row.msrp) || 0
-        if (newWholesale !== oldWholesale || newMsrp !== oldMsrp) {
-          const change: ScsChange = { sku: row.sku, oldWholesale, newWholesale, oldMsrp, newMsrp }
-          report.changes.push(change)
-          pending.push({ supplierId: row.supplierId, sku: row.sku, wholesalePrice: newWholesale, msrp: newMsrp })
-        } else report.unchanged++
+        const update: Partial<SupplierCatalogueItem> & { descriptionWas?: string } = {}
+
+        // Description: once per row, ever. A row already taken from Slotcar Supply
+        // (or hand-edited after that) is never rewritten.
+        const newDescription = found.hit.description
+        if (row.descriptionFrom !== 'scs' && newDescription) {
+          update.description = newDescription
+          update.descriptionFrom = 'scs'
+          // A hand edit made while this hour-long run is going wins (checked on save).
+          update.descriptionWas = row.description || ''
+          if (newDescription !== (row.description || '').trim()) {
+            report.descriptions!.push({ sku: row.sku, oldDescription: row.description || '', newDescription })
+          }
+        }
+
+        if (!found.hit.yourPrice) report.noPrice.push(row.sku)
+        else {
+          const newWholesale = found.hit.yourPrice
+          const newMsrp = found.hit.msrp || Number(row.msrp) || 0
+          const oldWholesale = Number(row.wholesalePrice) || 0
+          const oldMsrp = Number(row.msrp) || 0
+          if (newWholesale !== oldWholesale || newMsrp !== oldMsrp) {
+            const change: ScsChange = { sku: row.sku, oldWholesale, newWholesale, oldMsrp, newMsrp }
+            report.changes.push(change)
+            update.wholesalePrice = newWholesale
+            update.msrp = newMsrp
+          } else if (!update.description) report.unchanged++
+        }
+
+        if (Object.keys(update).length > 0) pending.push({ supplierId: row.supplierId, sku: row.sku, ...update })
       }
       await sleep(GAP_MS)
     }
@@ -148,7 +170,10 @@ async function run(username: string, password: string) {
     report.message = `Checked ${report.checked} of ${report.total}`
     await blobWrite(SCS_SYNC_KEY, report)
   }
-  return finish('done', `Done — ${report.changes.length} changed, ${report.unchanged} already right`)
+  return finish(
+    'done',
+    `Done — ${report.changes.length} prices changed, ${report.unchanged} already right, ${report.descriptions!.length} descriptions updated`
+  )
 }
 
 export async function GET() {
