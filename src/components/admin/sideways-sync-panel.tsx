@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ScannedItem } from '@/lib/sideways-boutique'
+import { SIDEWAYS_BROWSER_SCRIPT } from '@/lib/sideways-browser-script'
 
 /**
  * Supplier Catalogue → Sideways: log in to slotcar-boutique.com, scan the
@@ -106,6 +107,39 @@ export default function SidewaysSyncPanel({ onApplied }: { onApplied: () => void
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(SIDEWAYS_BROWSER_SCRIPT)
+                setMsg({ kind: 'ok', text: 'Script copied. On slotcar-boutique.com (signed in): F12 → Console → paste → Enter. Then upload sideways-scan.json here.' })
+              } catch {
+                setMsg({ kind: 'err', text: 'Could not copy — your browser blocked the clipboard' })
+              }
+            }}
+            className="px-3 py-2 text-sm rounded-md border border-gray-300 hover:bg-gray-50"
+          >
+            Copy browser script
+          </button>
+          <label className={`px-3 py-2 text-sm font-medium rounded-md bg-gray-900 text-white hover:bg-gray-800 cursor-pointer ${busy ? 'opacity-40 pointer-events-none' : ''}`}>
+            Upload scan file
+            <input
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={async (e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (!f) return
+                try {
+                  const data = JSON.parse(await f.text())
+                  await post({ action: 'upload', items: data.items, log: data.log }, (d) => `Uploaded — ${d.summary.total} items, ${d.summary.mapped} mapped`)
+                } catch {
+                  setMsg({ kind: 'err', text: 'That is not a sideways-scan.json file' })
+                }
+              }}
+            />
+          </label>
           <button
             type="button"
             disabled={busy || st.job.running || !st.configured}

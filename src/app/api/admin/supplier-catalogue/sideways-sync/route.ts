@@ -4,6 +4,7 @@ import { blobRead, blobWrite } from '@/lib/blob-storage'
 import { POST as upsertCatalogue } from '@/app/api/admin/supplier-catalogue/route'
 import {
   classify,
+  cleanSku,
   scanCatalogue,
   SIDEWAYS_SUPPLIER_ID,
   SIDEWAYS_SUPPLIER_NAME,
@@ -126,6 +127,30 @@ export async function POST(request: Request) {
         }
       })()
       return NextResponse.json({ started: true, job }, { status: 202 })
+    }
+
+    // The file the browser script downloads — same rows a server scan would produce.
+    if (action === 'upload') {
+      const incoming: any[] = Array.isArray(body.items) ? body.items : []
+      if (incoming.length === 0) return NextResponse.json({ error: 'That file has no items' }, { status: 400 })
+      const raw = incoming.slice(0, 5000).map((i) => ({
+        sku: cleanSku(i.sku),
+        description: String(i.description || '').trim().slice(0, 300),
+        wholesalePrice: Number(i.wholesalePrice) > 0 ? Math.round(Number(i.wholesalePrice) * 100) / 100 : 0,
+        currency: 'EUR' as const,
+        imageUrl: /^https:\/\//.test(String(i.imageUrl || '')) ? String(i.imageUrl) : '',
+        url: /^https:\/\/www\.slotcar-boutique\.com\//.test(String(i.url || '')) ? String(i.url) : '',
+        supplierPath: (Array.isArray(i.supplierPath) ? i.supplierPath : []).map((x: any) => String(x).trim().slice(0, 120)).filter(Boolean),
+      }))
+      const prev = await blobRead<SyncState>(SYNC_KEY, EMPTY)
+      const log = {
+        pagesFetched: 0,
+        categoriesWalked: [...new Set(raw.map((r) => r.supplierPath.join(' › ')))],
+        warnings: Array.isArray(body.log) ? body.log.map(String).slice(0, 50) : [],
+      }
+      const next = await reclassify({ ...prev, raw, log, scannedAt: new Date().toISOString() })
+      await blobWrite(SYNC_KEY, next)
+      return NextResponse.json({ ok: true, summary: summary(next.items) })
     }
 
     if (action === 'map') {
