@@ -2553,8 +2553,6 @@ function doPrint(data: DocViewData, template: OrderTemplate, selectedBankAccount
 }
 
 async function doEmail(data: DocViewData, template: OrderTemplate, selectedBankAccount?: BankAccount) {
-  // Email and Download are merged — Email always saves the same PDF first.
-  try { await doDownload(data, template, selectedBankAccount) } catch (e) { console.error('PDF download failed', e) }
   const docLabel = data.docType === 'quote' ? 'Quote' : data.docType === 'salesorder' ? 'Sales Order' : 'Invoice'
   const subtotal = data.lineItems.reduce((s, l) => s + lineAmt(l), 0)
   const discountAmt = subtotal * (data.discountPct || 0) / 100
@@ -2604,12 +2602,39 @@ async function doEmail(data: DocViewData, template: OrderTemplate, selectedBankA
   ].filter((l) => l !== undefined).join('\n')
 
   const mailtoUrl = `mailto:${data.clientEmail || ''}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+  // Email and Download are merged: one PDF is built, saved locally and attached to the email.
+  let pdfBase64: string | undefined
   try {
-    const html = generateDocHTML(data, template, selectedBankAccount)
+    const blob = await doDownload(data, template, selectedBankAccount, true)
+    if (blob) {
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${data.docNumber}.pdf`
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 2000)
+      const bytes = new Uint8Array(await blob.arrayBuffer())
+      let bin = ''
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...Array.from(bytes.subarray(i, i + 0x8000)))
+      pdfBase64 = btoa(bin)
+    }
+  } catch (e) { console.error('PDF build failed', e) }
+  try {
+    const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    const thankYou = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111;line-height:1.5;margin:0 0 18px;padding:0 0 14px;border-bottom:1px solid #e5e7eb">
+      <p style="margin:0 0 8px">Dear ${esc(data.clientName || 'Customer')},</p>
+      <p style="margin:0 0 8px">Thank you for your business${template.companyName ? ` with ${esc(template.companyName)}` : ''}. Please find your ${docLabel} ${esc(data.docNumber)} below${pdfBase64 ? ' and attached as a PDF' : ''}.</p>
+      <p style="margin:0">If you have any questions, simply reply to this email.</p>
+    </div>`
+    const docHtml = generateDocHTML(data, template, selectedBankAccount)
+    const html = /<body[^>]*>/i.test(docHtml) ? docHtml.replace(/<body[^>]*>/i, m => m + thankYou) : thankYou + docHtml
     const res = await fetch('/api/admin/send-document', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ to: data.clientEmail, subject, html, documentType: docLabel }),
+      body: JSON.stringify({
+        to: data.clientEmail, subject, html, documentType: docLabel,
+        ...(pdfBase64 ? { attachments: [{ filename: `${data.docNumber}.pdf`, content: pdfBase64 }] } : {}),
+      }),
     })
     const result = await res.json()
     if (result.success) {

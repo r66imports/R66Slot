@@ -3,7 +3,10 @@ import { loadMailConfig, sendMail } from '@/lib/mailer'
 
 export async function POST(request: Request) {
   try {
-    const { to, subject, html, documentType } = await request.json()
+    const { to, subject, html, documentType, attachments } = await request.json()
+    const files = Array.isArray(attachments)
+      ? attachments.filter((a: any) => a && typeof a.filename === 'string' && typeof a.content === 'string').slice(0, 5)
+      : undefined
 
     if (!to || !subject || !html) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
@@ -20,7 +23,7 @@ export async function POST(request: Request) {
       })
     }
 
-    const sent = await sendMail({ to, subject, html, fromName: 'R66SLOT Admin' })
+    const sent = await sendMail({ to, subject, html, attachments: files, fromName: 'R66SLOT Admin' })
     if (!sent.ok) {
       return NextResponse.json({ success: false, error: sent.error }, { status: 503 })
     }

@@ -116,6 +116,8 @@ export async function sendMail(opts: {
   html: string
   fromName?: string
   replyTo?: string
+  /** base64-encoded file contents */
+  attachments?: { filename: string; content: string }[]
 }): Promise<SendResult> {
   const cfg = await loadMailConfig()
   const fromName = opts.fromName || 'R66 Slot'
@@ -131,6 +133,7 @@ export async function sendMail(opts: {
         subject: opts.subject,
         html: opts.html,
         replyTo,
+        ...(opts.attachments?.length ? { attachments: opts.attachments.map(a => ({ filename: a.filename, content: Buffer.from(a.content, 'base64') })) } : {}),
       })
       if (!error) {
         console.log(`[mail] sent via Resend to ${opts.to}, id: ${data?.id}`)
@@ -150,6 +153,7 @@ export async function sendMail(opts: {
         subject: opts.subject,
         html: opts.html,
         replyTo,
+        ...(opts.attachments?.length ? { attachments: opts.attachments.map(a => ({ filename: a.filename, content: Buffer.from(a.content, 'base64') })) } : {}),
       })
       console.log(`[mail] sent via SMTP to ${opts.to}`)
       return { ok: true, via: 'smtp' }
