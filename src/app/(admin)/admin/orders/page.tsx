@@ -2384,15 +2384,24 @@ function CreateDocumentModal({
           </div>
 
           <div className="flex gap-4">
-            <div className="w-44">
+            <div>
               <label className="text-xs font-semibold text-gray-500 mb-1 block">Status</label>
-              <select className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-200" value={form.status} onChange={(e) => setField('status', e.target.value)}>
-                <option value="draft">Draft</option>
-                <option value="sent">Sent</option>
-                <option value="accepted">Accepted</option>
-                <option value="rejected">Rejected</option>
-                <option value="complete">Complete</option>
-              </select>
+              <div className="flex flex-wrap gap-2">
+                {(() => {
+                  const opts: [string, string][] = [['draft', 'Draft'], ['sent', 'Sent'], ['accepted', 'Accepted'], ['rejected', 'Rejected'], ['complete', 'Complete']];
+                  // Keep a status set elsewhere (e.g. paid) visible instead of silently showing nothing selected.
+                  if (form.status && !opts.some(([v]) => v === form.status)) opts.push([form.status, form.status.charAt(0).toUpperCase() + form.status.slice(1)]);
+                  return opts.map(([v, label]) => {
+                    const active = form.status === v;
+                    return (
+                      <button key={v} type="button" onClick={() => setField('status', v)}
+                        className={`px-4 py-2 text-sm font-semibold rounded-lg border transition-colors ${active ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50'}`}>
+                        {label}
+                      </button>
+                    );
+                  });
+                })()}
+              </div>
             </div>
           </div>
         </div>
