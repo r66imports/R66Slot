@@ -43,6 +43,8 @@ export interface SupplierCatalogueItem {
   /** In the supplier's own currency, never ZAR. Admin-only — never sent to a client. */
   wholesalePrice: number
   currency: string
+  /** Photo for a catalogue-only line (e.g. the supplier's product image). Inventory's photo wins when we carry the SKU. */
+  imageUrl?: string
   source: 'manual' | 'import' | 'inventory'
   active: boolean
   createdAt: string

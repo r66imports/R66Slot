@@ -50,6 +50,8 @@ function normalize(body: any, existing?: SupplierCatalogueItem): SupplierCatalog
     description: (body.description ?? existing?.description ?? '').trim(),
     wholesalePrice: Number(body.wholesalePrice ?? existing?.wholesalePrice ?? 0) || 0,
     currency: (body.currency ?? existing?.currency ?? 'EUR').trim().toUpperCase(),
+    // A price-list re-import carries no image, so the row keeps the one it has.
+    imageUrl: String(body.imageUrl ?? existing?.imageUrl ?? '').trim(),
     source: body.source ?? existing?.source ?? 'manual',
     active: body.active === undefined ? existing?.active ?? true : !!body.active,
     createdAt: existing?.createdAt || now,

@@ -547,7 +547,27 @@ export default function SupplierCataloguePage() {
               {visible.map((item) => (
                 <tr key={item.id} className={item.active === false ? 'opacity-50' : undefined}>
                   <td className="py-2 pr-3 text-gray-600">{item.brand}</td>
-                  <td className="py-2 pr-3 font-mono text-xs">{item.sku}</td>
+                  <td className="py-2 pr-3 font-mono text-xs">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = window.prompt(`Image URL for ${item.sku} (blank to remove)`, item.imageUrl || '')
+                          if (next !== null && next.trim() !== (item.imageUrl || '')) saveRow({ ...item, imageUrl: next.trim() })
+                        }}
+                        title={item.imageUrl ? 'Change image' : 'Add image'}
+                        className="w-8 h-8 shrink-0 rounded border border-gray-200 bg-white flex items-center justify-center overflow-hidden text-gray-300 hover:border-gray-400"
+                      >
+                        {item.imageUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={item.imageUrl} alt={item.sku} className="w-full h-full object-contain" />
+                        ) : (
+                          '+'
+                        )}
+                      </button>
+                      <span>{item.sku}</span>
+                    </div>
+                  </td>
                   <td className="py-2 pr-3">
                     <input
                       defaultValue={item.description}

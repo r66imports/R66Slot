@@ -410,9 +410,9 @@ export async function getMergedItems(opts: {
       wholesalePrice: item.wholesalePrice || existing?.wholesalePrice || 0,
       currency,
       inInventory: existing?.inInventory || false,
-      // The catalogue is a price sheet — it never carries a photo or stock, so
-      // whatever Inventory knew about the SKU stands.
-      imageUrl: existing?.imageUrl || '',
+      // Inventory's photo wins; the catalogue's own image only fills a line we
+      // have never carried. Stock is always Inventory's.
+      imageUrl: existing?.imageUrl || (item.imageUrl || '').trim(),
       qtyAvailable: existing?.qtyAvailable || 0,
     })
   }
