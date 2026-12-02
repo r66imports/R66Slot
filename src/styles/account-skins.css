@@ -278,6 +278,14 @@
   color: #5eead4 !important;
 }
 
+/* Profile initial in the sidebar: the theme's text-on-accent colour, so it
+   reads on every accent (white Cadillac, pink Alpine). The id in :is() never
+   matches — it only lifts this above the readability layer's !important
+   text rules. */
+[data-skin] [data-skin-avatar]:is(*, #_avatar) {
+  color: var(--skin-accent-fg) !important;
+}
+
 /* ── readability:start ──────────────────────────────────────────────────
    Generated from the Tailwind palette — every colour family and shade, so any
    page, now or later, stays readable under every skin. The aim is one rule:

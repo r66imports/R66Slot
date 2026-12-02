@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { cn } from '@/lib/utils/cn'
 import { AccountSkinProvider } from '@/components/account/AccountSkinProvider'
-import { SkinPicker } from '@/components/account/SkinPicker'
+import { SkinBanner, SkinPicker } from '@/components/account/SkinPicker'
 
 export default function AccountLayout({
   children,
@@ -65,6 +65,7 @@ export default function AccountLayout({
           {/* Sidebar Navigation */}
           <aside className="w-full md:w-64 flex-shrink-0">
             <nav className="bg-white rounded-lg shadow-sm p-4 space-y-1">
+              <SkinBanner />
               {/* Profile summary */}
               {user && (
                 <div className="mb-4 pb-4 border-b border-gray-100">

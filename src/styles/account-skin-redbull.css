@@ -17,26 +17,8 @@
   );
 }
 
-/* Livery band across the top of the sidebar card: red / yellow / red. */
-[data-skin='redbull'] aside > nav {
-  position: relative;
-  overflow: hidden;
-  padding-top: 1.75rem;
-}
-[data-skin='redbull'] aside > nav::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 12px;
-  background: linear-gradient(
-    90deg,
-    #e21b4d 0 40%,
-    #ffcc00 40% 60%,
-    #e21b4d 60% 100%
-  );
-}
+/* The livery band on the account sidebar card is drawn by SkinBanner
+   (src/components/account/SkinPicker.tsx) from the skin's `stripe`. */
 
 /* The picker swatch: a yellow disc on navy over a red lower band. Shown under
    every skin, so it is not scoped to redbull; !important because SkinPicker

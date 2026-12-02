@@ -1,0 +1,37 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   FERRARI SKIN — livery decoration, kept apart from account-skins.css so that
+   sheet stays pure colour remaps. Colours from the Ferrari shield:
+   green #009A4E, white #FFFFFF, red #ED1C24, yellow #FFF200, black #000000,
+   plus grey #58595B.
+
+   Decoration only: a black-edged yellow stripe runs down the grey canvas, and
+   the cards are solid, so tables and forms never sit on top of it.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+[data-skin='ferrari'] {
+  background-image: linear-gradient(
+    90deg,
+    transparent 0 calc(50% - 46px),
+    rgba(0, 0, 0, 0.12) calc(50% - 46px) calc(50% - 40px),
+    rgba(255, 242, 0, 0.28) calc(50% - 40px) calc(50% + 40px),
+    rgba(0, 0, 0, 0.12) calc(50% + 40px) calc(50% + 46px),
+    transparent calc(50% + 46px) 100%
+  );
+}
+
+/* The livery band on the account sidebar card is drawn by SkinBanner
+   (src/components/account/SkinPicker.tsx) from the skin's `stripe`. */
+
+/* The picker swatch: tricolore over a yellow shield. Shown under every skin,
+   so it is not scoped to ferrari; !important because SkinPicker sets each
+   swatch's background inline. */
+[data-skin] button[aria-label='Ferrari theme'],
+[data-skin-swatches] button[aria-label='Ferrari theme'] {
+  background: linear-gradient(
+    180deg,
+    #009a4e 0 12%,
+    #ffffff 12% 24%,
+    #ed1c24 24% 36%,
+    #fff200 36% 100%
+  ) !important;
+}

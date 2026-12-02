@@ -36,6 +36,7 @@ const MIRRORED_FILES = [
   'src/components/account/SkinPicker.tsx',
   'src/styles/account-skin-gulf.css',
   'src/styles/account-skin-redbull.css',
+  'src/styles/account-skin-ferrari.css',
   // Admin Themes — the same skins on the admin content area, both sites.
   'src/components/admin/AdminSkin.tsx',
   'src/components/admin/AdminPopupMover.tsx',

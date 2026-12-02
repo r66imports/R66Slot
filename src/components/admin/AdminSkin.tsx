@@ -14,7 +14,8 @@
  *   keep a new skin off admin, add its id to the list. Slotcar is offered, but
  *   only R66Slot defines it, so it shows on Slot admin alone.
  *
- * Font sizes — each theme has its own (the ⚙ on a theme row). The settings
+ * Font sizes — each theme has its own (the ⚙ on a theme row), kept per admin
+ * page; clicked-item edits are per item, per page. The settings
  * panel lists every text size used on the page being viewed and changes apply
  * live; Save keeps them, × goes back to the theme list and drops anything
  * unsaved. They resize text in the admin <main> only (the header has its own
@@ -27,6 +28,7 @@
 
 import { useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { usePathname } from 'next/navigation'
 import {
   ACCOUNT_SKINS,
   DEFAULT_SKIN_ID,
@@ -37,6 +39,7 @@ import {
 } from '@/lib/account-skins'
 import { AdminAuthContext } from '@/lib/admin-auth-context'
 import AdminPopupMover from '@/components/admin/AdminPopupMover'
+import { SkinLogo } from '@/components/account/SkinPicker'
 
 /** Client skins that are never offered on admin. */
 const ADMIN_EXCLUDED_SKINS = ['chrome', 'pitlane', 'emerald', 'carbon', 'midnight', 'plum', 'mono']
@@ -191,15 +194,23 @@ function readJson<T>(key: string): T | null {
     return null
   }
 }
-const readFonts = (username: string | null, themeId: string) => readJson<FontMap>(fontsKey(username, themeId))
+/** Font sizes are kept per admin page. A page with none of its own falls back
+ *  to the older theme-wide map (saved before sizes were per page). */
+const pageFontsKey = (username: string | null, themeId: string, page: string) => `${fontsKey(username, themeId)}@${page}`
+const readFonts = (username: string | null, themeId: string, page: string) =>
+  readJson<FontMap>(pageFontsKey(username, themeId, page)) ?? readJson<FontMap>(fontsKey(username, themeId))
 
 // ── Edited items (click-to-edit) ────────────────────────────────────────────
 
-/** One edited item. `sel` matches every element styled like the one clicked —
- *  all of its classes — on any admin page. */
+/** One edited item: the single element that was clicked, on the one admin page
+ *  (`page` = its path) it was clicked on. Items saved before 20 Nov 2026 have
+ *  no `page` and a class-only `sel`, so they still apply on every page. */
 type StyleRule = {
   sel: string
   label: string
+  page?: string
+  /** Older all-pages items only: pages where it was removed or replaced. */
+  except?: string[]
   size?: number
   color?: string
   bold?: boolean
@@ -231,10 +242,19 @@ const readRules = (username: string | null, themeId: string) => {
  *  rule (the readability layer's @scope rules use the same trick). */
 const LIFT = ':is(*,#_edit)'
 
-function rulesCss(rules: StyleRule[] | null): string {
+const onPage = (r: StyleRule, page: string) => (r.page ? r.page === page : !r.except?.includes(page))
+/** Only this page's own items are edited in place; an older all-pages item is
+ *  never changed — editing it here makes a copy for this page and hides the
+ *  original on this page, so no other page is touched. */
+const sameItem = (r: StyleRule, sel: string, page: string) => r.sel === sel && r.page === page
+
+const hideHere = (r: StyleRule, page: string): StyleRule => ({ ...r, except: [...(r.except ?? []), page] })
+
+function rulesCss(rules: StyleRule[] | null, page: string): string {
   if (!rules) return ''
   const out: string[] = []
   for (const r of rules) {
+    if (!onPage(r, page)) continue
     const s = r.sel + LIFT
     if (r.size) {
       out.push(`${s}{font-size:${r.size}px!important;line-height:1.35!important}`)
@@ -256,16 +276,28 @@ function rulesCss(rules: StyleRule[] | null): string {
 }
 
 /** Classes that say how an element looks; state variants (hover:, md:) and
- *  behaviour classes are left out so every matching item is caught. */
+ *  behaviour classes are left out. */
 const IGNORED_CLASS = /:|^(group|peer|transition|duration-|ease-|animate-|cursor-|select-|pointer-events-|truncate$)/
 
 function selectorFor(el: Element | null): { sel: string; el: Element } | null {
   while (el && el.matches('main[data-admin-main] *')) {
     const classes = [...el.classList].filter((c) => !IGNORED_CLASS.test(c))
-    if (classes.length) return { sel: `main[data-admin-main] ${el.tagName.toLowerCase()}.${classes.map((c) => CSS.escape(c)).join('.')}`, el }
+    if (classes.length) return { sel: pathTo(el, classes), el }
     el = el.parentElement
   }
   return null
+}
+
+/** Selector for this one element only: its position under the admin <main>,
+ *  step by step, ending in the element's own look classes. Other items styled
+ *  the same way — the next button, another column — are not caught. */
+function pathTo(el: Element, classes: string[]): string {
+  const nth = (e: Element) => `:nth-child(${[...(e.parentElement?.children ?? [])].indexOf(e) + 1})`
+  const steps = [`${el.tagName.toLowerCase()}.${classes.map((c) => CSS.escape(c)).join('.')}${nth(el)}`]
+  for (let p = el.parentElement; p && !p.matches('main[data-admin-main]'); p = p.parentElement) {
+    steps.unshift(`${p.tagName.toLowerCase()}${nth(p)}`)
+  }
+  return `main[data-admin-main] > ${steps.join(' > ')}`
 }
 
 function labelFor(el: Element): string {
@@ -282,7 +314,11 @@ function labelFor(el: Element): string {
 type BgSetting = { image?: string; opacity: number }
 const NO_BG: BgSetting = { opacity: 30 }
 const bgKey = (username: string | null, themeId: string) => `${storageKey(username)}.bg.${themeId}`
-const readBg = (username: string | null, themeId: string) => readJson<BgSetting>(bgKey(username, themeId))
+/** Per admin page, like font sizes; a page with none of its own shows the older
+ *  theme-wide image (saved before backgrounds were per page). */
+const pageBgKey = (username: string | null, themeId: string, page: string) => `${bgKey(username, themeId)}@${page}`
+const readBg = (username: string | null, themeId: string, page: string) =>
+  readJson<BgSetting>(pageBgKey(username, themeId, page)) ?? readJson<BgSetting>(bgKey(username, themeId))
 
 function bgCss(bg: BgSetting | null): string {
   if (!bg?.image) return ''
@@ -320,26 +356,27 @@ const announceFonts = (detail: FontDetail) => window.dispatchEvent(new CustomEve
 
 function useAppliedStyles(themeId: string): string {
   const { username } = useContext(AdminAuthContext)
+  const page = usePathname() || ''
   const [fonts, setFonts] = useState<FontMap | null>(null)
   const [rules, setRules] = useState<StyleRule[] | null>(null)
   const [bg, setBg] = useState<BgSetting | null>(null)
 
   useEffect(() => {
-    setFonts(readFonts(username, themeId))
+    setFonts(readFonts(username, themeId, page))
     setRules(readRules(username, themeId))
-    setBg(readBg(username, themeId))
+    setBg(readBg(username, themeId, page))
     const onChange = (e: Event) => {
       const d = (e as CustomEvent<FontDetail>).detail
       if (d.themeId !== themeId) return
-      setFonts(d.fonts ?? readFonts(username, themeId))
+      setFonts(d.fonts ?? readFonts(username, themeId, page))
       setRules(d.rules ?? readRules(username, themeId))
-      setBg(d.bg ?? readBg(username, themeId))
+      setBg(d.bg ?? readBg(username, themeId, page))
     }
     window.addEventListener(FONT_EVENT, onChange)
     return () => window.removeEventListener(FONT_EVENT, onChange)
-  }, [username, themeId])
+  }, [username, themeId, page])
 
-  return [bgCss(bg), fontsCss(fonts), rulesCss(rules)].filter(Boolean).join('\n')
+  return [bgCss(bg), fontsCss(fonts), rulesCss(rules, page)].filter(Boolean).join('\n')
 }
 
 // ── Content area ────────────────────────────────────────────────────────────
@@ -607,16 +644,20 @@ function ThemeList({
                 tabIndex={-1}
                 aria-label={`${t.name} theme`}
                 style={{
+                  position: 'relative',
+                  overflow: 'hidden',
                   flexShrink: 0,
-                  width: 34,
+                  width: t.logo ? 64 : 34,
                   height: 34,
-                  borderRadius: 9999,
+                  borderRadius: t.logo ? 8 : 9999,
                   padding: 0,
                   border: `1px solid ${t.colors.border}`,
                   background: `linear-gradient(135deg, ${t.colors.surface} 0 50%, ${t.colors.accent} 50% 100%)`,
                   pointerEvents: 'none',
                 }}
-              />
+              >
+                <SkinLogo skin={t} radius={8} />
+              </button>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 600, fontSize: 15 }}>{t.name}</div>
                 <div style={{ fontSize: 13, color: '#4B5563' }}>{t.blurb}</div>
@@ -648,6 +689,7 @@ function ThemeList({
 
 function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void }) {
   const { username } = useContext(AdminAuthContext)
+  const page = usePathname() || ''
   const [sizes, setSizes] = useState<{ token: string; count: number }[]>([])
   const [saved, setSaved] = useState<FontMap>({})
   const [draft, setDraft] = useState<FontMap>({})
@@ -663,7 +705,7 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
   const palette = getSkin(themeId).palette
 
   useEffect(() => {
-    const s = readFonts(username, themeId) || {}
+    const s = readFonts(username, themeId, page) || {}
     const r = readRules(username, themeId) || []
     setSaved(s)
     setDraft(s)
@@ -672,20 +714,20 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
     // page (shows as an unsaved change — Save keeps it).
     let fixed = false
     const withPad = r.map((x) => {
-      if (!x.bg || x.pad !== undefined) return x
+      if (!x.bg || x.pad !== undefined || !onPage(x, page)) return x
       const p = needsPad(x.sel)
       if (p === undefined) return x
       fixed = true
       return { ...x, pad: p }
     })
     setRules(withPad)
-    if (fixed) announceFonts({ themeId, fonts: s, rules: withPad, bg: readBg(username, themeId) || NO_BG })
+    if (fixed) announceFonts({ themeId, fonts: s, rules: withPad, bg: readBg(username, themeId, page) || NO_BG })
     setSelected(null)
-    const b = readBg(username, themeId) || NO_BG
+    const b = readBg(username, themeId, page) || NO_BG
     setSavedBg(b)
     setBgDraft(b)
     setSizes(scanPageSizes())
-  }, [username, themeId])
+  }, [username, themeId, page])
 
   const pxOf = (token: string) => draft[token] ?? defaultPx(token)
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved) || JSON.stringify(rules) !== JSON.stringify(savedRules) || JSON.stringify(bgDraft) !== JSON.stringify(savedBg)
@@ -708,14 +750,18 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
     setBgDraft(next)
     announceFonts({ themeId, fonts: draft, rules, bg: next })
   }
-  const current = selected ? rules.find((r) => r.sel === selected.sel) : undefined
+  const current = selected ? rules.find((r) => sameItem(r, selected.sel, page)) : undefined
+  const pageRules = rules.filter((r) => onPage(r, page))
   const editSelected = (patch: Partial<StyleRule>) => {
     if (!selected) return
-    const base: StyleRule = current || { sel: selected.sel, label: selected.label }
+    const legacy = rules.find((r) => !r.page && r.sel === selected.sel && onPage(r, page))
+    const base: StyleRule = current || (legacy ? { ...legacy, except: undefined, page } : { sel: selected.sel, label: selected.label, page })
     const merged: StyleRule = { ...base, ...patch }
     if (patch.bg && merged.pad === undefined) merged.pad = needsPad(selected.sel) ?? false
     for (const k of Object.keys(patch) as (keyof StyleRule)[]) if (patch[k] === undefined) delete merged[k]
-    setRulesLive(current ? rules.map((r) => (r.sel === selected.sel ? merged : r)) : [...rules, merged])
+    if (current) return setRulesLive(rules.map((r) => (r === current ? merged : r)))
+    const hidden = legacy ? rules.map((r) => (r === legacy ? hideHere(r, page) : r)) : rules
+    setRulesLive([...hidden, merged])
   }
   const setPx = (token: string, px: number) =>
     update({ ...draft, [token]: Math.min(MAX_PX, Math.max(MIN_PX, Math.round(px))) })
@@ -725,9 +771,13 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
     update(next)
   }
   const save = () => {
-    writeLocal(fontsKey(username, themeId), Object.keys(draft).length ? JSON.stringify(draft) : null)
+    // Sizes are saved for this page only (an empty map still overrides the old
+    // theme-wide one, so "all back to default" sticks here).
+    writeLocal(pageFontsKey(username, themeId, page), JSON.stringify(draft))
     writeLocal(rulesKey(username, themeId), rules.length ? JSON.stringify(rules) : null)
-    const bgOk = writeLocal(bgKey(username, themeId), bgDraft.image ? JSON.stringify(bgDraft) : null)
+    // Written for this page only, and only when changed here — an untouched
+    // page keeps showing the older theme-wide image without copying it.
+    const bgOk = JSON.stringify(bgDraft) === JSON.stringify(savedBg) || writeLocal(pageBgKey(username, themeId, page), JSON.stringify(bgDraft))
     setSaved(draft)
     setSavedRules(rules)
     if (bgOk) setSavedBg(bgDraft)
@@ -791,7 +841,7 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
         <div style={{ padding: '6px 0 12px', borderBottom: '1px solid #E5E7EB' }}>
           {!selected ? (
             <div style={{ fontSize: 14, color: '#4B5563', padding: '10px 12px', background: '#F3F4F6', borderRadius: 8 }}>
-              👆 Click any text, row or box on the page. Everything styled the same way — on every admin page — changes with it.
+              👆 Click any text, row or box on the page. Only that item changes, and only on this page — every page is edited on its own.
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -800,7 +850,7 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
                   <div style={{ fontSize: 15, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     “{selected.label}”
                   </div>
-                  <div style={{ fontSize: 12, color: '#6B7280' }}>{matchCount(selected.sel)} matching on this page</div>
+                  <div style={{ fontSize: 12, color: '#6B7280' }}>This item, this page only</div>
                   {info && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 4, fontSize: 12, color: '#111827' }}>
                       <span style={{ fontWeight: 700 }}>Now:</span>
@@ -970,14 +1020,14 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
         </div>
 
         <div style={{ paddingTop: 4 }}>
-          {rules.length > 0 && (
+          {pageRules.length > 0 && (
             <div style={{ marginTop: 12 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>Edited items ({rules.length})</div>
-              {rules.map((r) => (
-                <div key={r.sel} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '3px 0' }}>
+              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>Edited items on this page ({pageRules.length})</div>
+              {pageRules.map((r) => (
+                <div key={`${r.page ?? '*'}|${r.sel}`} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '3px 0' }}>
                   <button type="button" onClick={() => setSelected({ sel: r.sel, label: r.label })}
                     style={{ flex: 1, minWidth: 0, textAlign: 'left', border: 0, background: 'transparent', color: '#1D4ED8', fontSize: 13, cursor: 'pointer', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', padding: 0 }}>
-                    “{r.label}”{r.size ? ` · ${r.size}px` : ''}{r.bold !== undefined ? (r.bold ? ' · bold' : ' · normal') : ''}
+                    {!r.page && <span title="Saved before edits were per page — shows on every page. Editing or × here affects this page only." style={{ color: '#B45309' }}>[all pages] </span>}“{r.label}”{r.size ? ` · ${r.size}px` : ''}{r.bold !== undefined ? (r.bold ? ' · bold' : ' · normal') : ''}
                   </button>
                   {r.color && <span title="Text colour" style={{ width: 14, height: 14, borderRadius: 9999, background: r.color, border: '1px solid #9CA3AF' }} />}
                   {r.bg && <span title="Background" style={{ width: 14, height: 14, borderRadius: 3, background: r.bg, border: '1px solid #9CA3AF' }} />}
@@ -986,7 +1036,7 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
                       hover
                     </span>
                   )}
-                  <button type="button" onClick={() => setRulesLive(rules.filter((x) => x.sel !== r.sel))} aria-label={`Remove edit for ${r.label}`} title="Undo this item"
+                  <button type="button" onClick={() => setRulesLive(r.page ? rules.filter((x) => x !== r) : rules.map((x) => (x === r ? hideHere(x, page) : x)))} aria-label={`Remove edit for ${r.label}`} title="Undo this item"
                     style={{ border: 0, background: 'transparent', color: '#6B7280', cursor: 'pointer', fontSize: 15 }}>
                     ×
                   </button>
@@ -1164,7 +1214,6 @@ function safeAll(sel: string): Element[] {
     return []
   }
 }
-const matchCount = (sel: string) => safeAll(sel).length
 
 function firstMatchStyle(sel: string, prop: 'fontSize' | 'color' | 'backgroundColor'): string {
   const el = safeAll(sel)[0]
@@ -1280,8 +1329,8 @@ function PageEditor({ selected, onSelect }: { selected: string | null; onSelect:
   )
 }
 
-/** Colour options for an edited item: the theme's palette when it has one
- *  (swatches only), otherwise a free picker plus a few quick swatches. */
+/** Colour options for an edited item: a free picker, then the theme's palette
+ *  swatches when it has one (Ferrari, Red Bull), otherwise a few quick swatches. */
 function ColourChoice({
   palette,
   value,
@@ -1298,15 +1347,14 @@ function ColourChoice({
   const swatches = palette ?? ['#FFFFFF', '#111827', '#FFCC00', '#E21B4D', '#22C55E', '#3B82F6'].map((hex) => ({ name: hex, hex }))
   return (
     <>
-      {!palette && (
-        <input
-          type="color"
-          value={value || fallback}
-          onChange={(e) => onPick(e.target.value)}
-          aria-label={`${what} — any colour`}
-          style={{ width: 44, height: 30, border: '1px solid #D1D5DB', borderRadius: 7, padding: 2, background: '#FFFFFF' }}
-        />
-      )}
+      <input
+        type="color"
+        value={value || fallback}
+        onChange={(e) => onPick(e.target.value)}
+        aria-label={`${what} — any colour`}
+        title="Any colour"
+        style={{ width: 44, height: 30, border: '1px solid #D1D5DB', borderRadius: 7, padding: 2, background: '#FFFFFF' }}
+      />
       {swatches.map((c) => {
         const on = value?.toUpperCase() === c.hex.toUpperCase()
         return (

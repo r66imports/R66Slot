@@ -54,9 +54,17 @@ export interface AccountSkin {
   /** True for skins with a dark canvas — drives the tinted-badge rules. */
   dark: boolean
   colors: SkinColors
-  /** Admin Theme settings: when set, the only colours offered for editing
-   *  text and backgrounds (no free colour picker). */
+  /** Admin Theme settings: when set, the swatches offered for editing
+   *  text and backgrounds, beside the free colour picker. */
   palette?: { name: string; hex: string }[]
+  /** Team logo shown on the theme pickers (client + admin) in place of the
+   *  colour swatch: /theme-logos/<id>.png, cropped to the team emblem.
+   *  The files are cached by browsers for hours — bump ?v= whenever a logo
+   *  file is replaced, or people keep seeing the old one. */
+  logo?: string
+  /** Livery band (a CSS background) drawn across the top of the account
+   *  sidebar card and again under the logo — team themes only. */
+  stripe?: string
 }
 
 export const ACCOUNT_SKINS: AccountSkin[] = [
@@ -237,6 +245,8 @@ export const ACCOUNT_SKINS: AccountSkin[] = [
   // account-skin-gulf.css.
   {
     id: 'gulf',
+    logo: '/theme-logos/gulf.png?v=2',
+    stripe: 'linear-gradient(90deg, #9FD3F0 0 34%, #14205A 34% 36%, #F26B1D 36% 64%, #14205A 64% 66%, #9FD3F0 66% 100%)',
     name: 'Gulf Racing',
     blurb: 'Powder blue and orange — the classic Le Mans livery.',
     dark: false,
@@ -261,6 +271,8 @@ export const ACCOUNT_SKINS: AccountSkin[] = [
   // in account-skin-redbull.css.
   {
     id: 'redbull',
+    logo: '/theme-logos/redbull.png?v=2',
+    stripe: 'linear-gradient(90deg, #E21B4D 0 40%, #FFCC00 40% 60%, #E21B4D 60% 100%)',
     name: 'Red Bull Racing',
     blurb: 'Matte navy with a red and yellow livery.',
     dark: true,
@@ -298,28 +310,43 @@ export const ACCOUNT_SKINS: AccountSkin[] = [
   // Formula 1 teams (2026 grid; Red Bull Racing is above).
   {
     id: 'ferrari',
+    logo: '/theme-logos/ferrari.png?v=2',
+    stripe: 'linear-gradient(180deg, #009A4E 0 28%, #FFFFFF 28% 56%, #ED1C24 56% 86%, #000000 86% 100%)',
     name: 'Ferrari',
-    blurb: 'Rosso red with a yellow flash.',
+    blurb: 'Rosso red, shield yellow and the tricolore, on grey.',
     dark: false,
+    // The Ferrari shield colours (green, white, red, yellow, black) plus grey —
+    // nothing else (user-specified, 20 Nov 2026). Livery in account-skin-ferrari.css.
+    palette: [
+      { name: 'Green', hex: '#009A4E' },
+      { name: 'White', hex: '#FFFFFF' },
+      { name: 'Red', hex: '#ED1C24' },
+      { name: 'Yellow', hex: '#FFF200' },
+      { name: 'Black', hex: '#000000' },
+      { name: 'Grey', hex: '#58595B' },
+      { name: 'Light grey', hex: '#E6E7E8' },
+    ],
     colors: {
-      bg: '#FBF3F2',
+      bg: '#E6E7E8',
       surface: '#FFFFFF',
-      surface2: '#F8E6E4',
-      border: '#EDCFCB',
-      text: '#1A0A0A',
-      muted: '#5A3A38',
-      faint: '#7A6361',
-      accent: '#DC0000',
-      accentFg: '#FFFFFF',
-      accentDark: '#A80000',
-      accentText: '#B90202',
-      strong: '#1A0A0A',
-      strongFg: '#FFEB00',
+      surface2: '#F1F1F2',
+      border: '#C9CACC',
+      text: '#000000',
+      muted: '#3A3B3D',
+      faint: '#58595B',
+      accent: '#ED1C24',
+      accentFg: '#000000',
+      accentDark: '#C4121A',
+      accentText: '#C4121A',
+      strong: '#000000',
+      strongFg: '#FFF200',
       inputBg: '#FFFFFF',
     },
   },
   {
     id: 'mercedes',
+    logo: '/theme-logos/mercedes.png?v=2',
+    stripe: 'linear-gradient(90deg, #C8CDD2 0 40%, #00D2BE 40% 60%, #C8CDD2 60% 100%)',
     name: 'Mercedes',
     blurb: 'Black and silver with a teal edge.',
     dark: true,
@@ -341,6 +368,8 @@ export const ACCOUNT_SKINS: AccountSkin[] = [
   },
   {
     id: 'mclaren',
+    logo: '/theme-logos/mclaren.png?v=2',
+    stripe: 'linear-gradient(90deg, #47C7FC 0 34%, #101318 34% 36%, #FF8000 36% 64%, #101318 64% 66%, #47C7FC 66% 100%)',
     name: 'McLaren',
     blurb: 'Papaya orange on anthracite.',
     dark: true,
@@ -362,6 +391,8 @@ export const ACCOUNT_SKINS: AccountSkin[] = [
   },
   {
     id: 'astonmartin',
+    logo: '/theme-logos/astonmartin.png?v=2',
+    stripe: 'linear-gradient(90deg, #00665E 0 40%, #CEDC00 40% 60%, #00665E 60% 100%)',
     name: 'Aston Martin',
     blurb: 'Racing green with a lime accent.',
     dark: true,
@@ -383,6 +414,8 @@ export const ACCOUNT_SKINS: AccountSkin[] = [
   },
   {
     id: 'alpine',
+    logo: '/theme-logos/alpine.png?v=2',
+    stripe: 'linear-gradient(90deg, #0090FF 0 40%, #FF87BC 40% 60%, #0090FF 60% 100%)',
     name: 'Alpine',
     blurb: 'French blue with a pink accent.',
     dark: true,
@@ -404,6 +437,8 @@ export const ACCOUNT_SKINS: AccountSkin[] = [
   },
   {
     id: 'williams',
+    logo: '/theme-logos/williams.png?v=2',
+    stripe: 'linear-gradient(90deg, #041E42 0 34%, #005AFF 34% 66%, #00A3E0 66% 100%)',
     name: 'Williams',
     blurb: 'Bright blue on navy, light and clean.',
     dark: false,
@@ -426,6 +461,8 @@ export const ACCOUNT_SKINS: AccountSkin[] = [
   },
   {
     id: 'racingbulls',
+    logo: '/theme-logos/racingbulls.png?v=2',
+    stripe: 'linear-gradient(90deg, #2B4BDB 0 40%, #D7182A 40% 60%, #2B4BDB 60% 100%)',
     name: 'Racing Bulls',
     blurb: 'White and blue with a red touch.',
     dark: false,
@@ -447,6 +484,8 @@ export const ACCOUNT_SKINS: AccountSkin[] = [
   },
   {
     id: 'haas',
+    logo: '/theme-logos/haas.png?v=2',
+    stripe: 'linear-gradient(90deg, #111113 0 40%, #E6002D 40% 60%, #111113 60% 100%)',
     name: 'Haas',
     blurb: 'White, black and a sharp red.',
     dark: false,
@@ -469,6 +508,8 @@ export const ACCOUNT_SKINS: AccountSkin[] = [
   },
   {
     id: 'audi',
+    logo: '/theme-logos/audi.png?v=2',
+    stripe: 'linear-gradient(90deg, #C9CCD0 0 40%, #E60534 40% 60%, #C9CCD0 60% 100%)',
     name: 'Audi',
     blurb: 'Titanium grey with a red accent.',
     dark: true,
@@ -491,6 +532,8 @@ export const ACCOUNT_SKINS: AccountSkin[] = [
   },
   {
     id: 'cadillac',
+    logo: '/theme-logos/cadillac.png?v=2',
+    stripe: 'linear-gradient(90deg, #F5F5F5 0 40%, #8A8D91 40% 60%, #F5F5F5 60% 100%)',
     name: 'Cadillac',
     blurb: 'Black and white, nothing loud.',
     dark: true,
