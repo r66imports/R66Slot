@@ -23,13 +23,17 @@ interface Supplier {
 
 const CURRENCIES = ['EUR', 'USD', 'GBP', 'ZAR', 'CHF', 'JPY', 'AUD', 'CAD', 'HKD', 'CNY']
 
-type SortKey = 'brand' | 'sku' | 'description' | 'wholesale' | 'retail' | 'live'
+type SortKey = 'brand' | 'sku' | 'description' | 'category' | 'wholesale' | 'retail' | 'live'
+
+/** Filter value for rows with no Item Category yet. */
+const NO_CATEGORY = '__none__'
 
 const blankRow = () => ({
   id: '',
   brand: '',
   sku: '',
   description: '',
+  category: '',
   wholesalePrice: 0,
   currency: '',
 })
@@ -42,6 +46,8 @@ export default function SupplierCataloguePage() {
   const [rates, setRates] = useState<Record<string, number>>({})
 
   const [search, setSearch] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState('')
+  const [itemCategories, setItemCategories] = useState<string[]>([])
   const [sortBy, setSortBy] = useState<SortKey>('brand')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
   const [draft, setDraft] = useState(blankRow())
@@ -61,11 +67,14 @@ export default function SupplierCataloguePage() {
 
   useEffect(() => {
     ;(async () => {
-      const [sRes, aRes, rRes] = await Promise.all([
+      const [sRes, aRes, rRes, oRes] = await Promise.all([
         fetch('/api/admin/supplier-contacts'),
         fetch('/api/admin/costing-accounts'),
         fetch('/api/admin/exchange-rate'),
+        fetch('/api/admin/product-options'),
       ])
+      // The site's Item Categories — the only names a catalogue row may carry.
+      if (oRes.ok) setItemCategories(((await oRes.json()).categories || []).slice().sort())
       if (sRes.ok) {
         const list: Supplier[] = await sRes.json()
         setSuppliers(list)
@@ -188,11 +197,11 @@ export default function SupplierCataloguePage() {
   /** Brand → SKU is the default; ties fall back to it so nothing looks random. */
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase()
-    const rows = q
-      ? catalogue.filter(
-          (i) => i.sku.toLowerCase().includes(q) || i.description.toLowerCase().includes(q)
-        )
-      : catalogue
+    const rows = catalogue.filter((i) => {
+      if (categoryFilter === NO_CATEGORY ? (i.category || '') !== '' : categoryFilter && i.category !== categoryFilter)
+        return false
+      return !q || i.sku.toLowerCase().includes(q) || i.description.toLowerCase().includes(q)
+    })
     const dir = sortDir === 'asc' ? 1 : -1
     return [...rows].sort((a, b) => {
       let cmp = 0
@@ -200,13 +209,21 @@ export default function SupplierCataloguePage() {
       else if (sortBy === 'sku') cmp = compareSku(a.sku, b.sku)
       else if (sortBy === 'description')
         cmp = (a.description || '').localeCompare(b.description || '')
+      else if (sortBy === 'category') cmp = (a.category || '').localeCompare(b.category || '')
       else if (sortBy === 'wholesale') cmp = a.wholesalePrice - b.wholesalePrice
       else if (sortBy === 'retail') cmp = retailOf(a) - retailOf(b)
       else if (sortBy === 'live') cmp = Number(a.active !== false) - Number(b.active !== false)
       if (cmp !== 0) return cmp * dir
       return a.brand.localeCompare(b.brand) || compareSku(a.sku, b.sku)
     })
-  }, [catalogue, search, sortBy, sortDir, retailOf])
+  }, [catalogue, search, categoryFilter, sortBy, sortDir, retailOf])
+
+  /** Categories actually used on this supplier's sheet, with counts, for the filter. */
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const i of catalogue) counts.set(i.category || '', (counts.get(i.category || '') || 0) + 1)
+    return counts
+  }, [catalogue])
 
   /** Header cell that sorts the list; clicking the active column flips it. */
   const sortTh = (col: SortKey, label: string, className: string) => {
@@ -438,6 +455,25 @@ export default function SupplierCataloguePage() {
             Items <span className="text-sm font-normal text-gray-500">({visible.length})</span>
           </h2>
           <div className="flex gap-2">
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              aria-label="Filter by category"
+              className="px-3 py-2 border border-gray-300 rounded-md text-sm"
+            >
+              <option value="">All categories</option>
+              {[...categoryCounts.keys()]
+                .filter(Boolean)
+                .sort()
+                .map((c) => (
+                  <option key={c} value={c}>
+                    {c} ({categoryCounts.get(c)})
+                  </option>
+                ))}
+              {categoryCounts.get('') ? (
+                <option value={NO_CATEGORY}>Uncategorised ({categoryCounts.get('')})</option>
+              ) : null}
+            </select>
             <input
               type="search"
               value={search}
@@ -480,6 +516,7 @@ export default function SupplierCataloguePage() {
                 {sortTh('brand', 'Brand', 'py-2 pr-3')}
                 {sortTh('sku', 'SKU', 'py-2 pr-3')}
                 {sortTh('description', 'Description', 'py-2 pr-3')}
+                {sortTh('category', 'Category', 'py-2 pr-3')}
                 {sortTh('wholesale', 'Wholesale', 'py-2 pr-3 text-right')}
                 {sortTh('retail', 'Est. Retail', 'py-2 pr-3 text-right')}
                 {sortTh('live', 'Live', 'py-2 pr-3 text-center')}
@@ -518,6 +555,19 @@ export default function SupplierCataloguePage() {
                     placeholder="Description"
                     className="w-full px-2 py-1 border border-gray-300 rounded text-sm"
                   />
+                </td>
+                <td className="py-2 pr-3">
+                  <select
+                    value={draft.category}
+                    onChange={(e) => setDraft({ ...draft, category: e.target.value })}
+                    aria-label="Category"
+                    className="w-32 px-2 py-1 border border-gray-300 rounded text-sm"
+                  >
+                    <option value="">—</option>
+                    {itemCategories.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
                 </td>
                 <td className="py-2 pr-3">
                   <input
@@ -582,6 +632,23 @@ export default function SupplierCataloguePage() {
                       className="w-full px-2 py-1 border border-transparent hover:border-gray-300 focus:border-gray-300 rounded text-sm"
                     />
                   </td>
+                  <td className="py-2 pr-3">
+                    <select
+                      value={item.category || ''}
+                      onChange={(e) => saveRow({ ...item, category: e.target.value })}
+                      aria-label={`Category for ${item.sku}`}
+                      className="w-32 px-1 py-1 border border-transparent hover:border-gray-300 focus:border-gray-300 rounded text-sm bg-transparent"
+                    >
+                      <option value="">—</option>
+                      {/* A category not in the site list still shows, so it is never silently blanked. */}
+                      {item.category && !itemCategories.includes(item.category) && (
+                        <option value={item.category}>{item.category}</option>
+                      )}
+                      {itemCategories.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </td>
                   <td className="py-2 pr-3 text-right">
                     <input
                       type="number"
@@ -635,7 +702,7 @@ export default function SupplierCataloguePage() {
 
               {visible.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="py-6 text-center text-sm text-gray-500">
+                  <td colSpan={8} className="py-6 text-center text-sm text-gray-500">
                     No items yet. Add one above, or import from Price Lists.
                   </td>
                 </tr>
