@@ -2553,6 +2553,8 @@ function doPrint(data: DocViewData, template: OrderTemplate, selectedBankAccount
 }
 
 async function doEmail(data: DocViewData, template: OrderTemplate, selectedBankAccount?: BankAccount) {
+  // Email and Download are merged — Email always saves the same PDF first.
+  try { await doDownload(data, template, selectedBankAccount) } catch (e) { console.error('PDF download failed', e) }
   const docLabel = data.docType === 'quote' ? 'Quote' : data.docType === 'salesorder' ? 'Sales Order' : 'Invoice'
   const subtotal = data.lineItems.reduce((s, l) => s + lineAmt(l), 0)
   const discountAmt = subtotal * (data.discountPct || 0) / 100
@@ -5626,9 +5628,7 @@ function OrdersPageInner() {
                         <ActionsDropdown items={[
                           { label: 'View', icon: <IconView />, onClick: () => viewBackorder(b) },
                           { label: 'Print', icon: <IconPrint />, onClick: () => doPrint(boToViewData(b), template) },
-                          { label: 'Email', icon: <IconEmail />, onClick: () => doEmail(boToViewData(b), template) },
-                          { label: 'Download', icon: <IconDownload />, onClick: () => doDownload(boToViewData(b), template) },
-                          'separator' as const,
+                          { label: 'Email', icon: <IconEmail />, onClick: () => doEmail(boToViewData(b), template) },                          'separator' as const,
                           { label: 'Push to Sage', onClick: () => {}, disabled: true, className: 'text-gray-400' },
                           'separator' as const,
                           {
@@ -5771,9 +5771,7 @@ function OrdersPageInner() {
                             },
                             { label: 'View', icon: <IconView />, onClick: () => viewDocument(doc) },
                             { label: 'Print', icon: <IconPrint />, onClick: () => { const ba = (doc as any).bankAccountId ? allBankAccounts.find((b: BankAccount) => b.id === (doc as any).bankAccountId) : undefined; doPrint(docToViewData(doc), template, ba) } },
-                            { label: 'Email', icon: <IconEmail />, onClick: () => { const ba = (doc as any).bankAccountId ? allBankAccounts.find((b: BankAccount) => b.id === (doc as any).bankAccountId) : undefined; doEmail(docToViewData(doc), template, ba) } },
-                            { label: 'Download', icon: <IconDownload />, onClick: () => { const ba = (doc as any).bankAccountId ? allBankAccounts.find((b: BankAccount) => b.id === (doc as any).bankAccountId) : undefined; doDownload(docToViewData(doc), template, ba) } },
-                            { label: 'Send to WhatsApp', icon: <IconWhatsApp />, className: 'text-green-600', onClick: () => { const ba = (doc as any).bankAccountId ? allBankAccounts.find((b: BankAccount) => b.id === (doc as any).bankAccountId) : undefined; doWhatsApp(docToViewData(doc), template, ba) } },
+                            { label: 'Email', icon: <IconEmail />, onClick: () => { const ba = (doc as any).bankAccountId ? allBankAccounts.find((b: BankAccount) => b.id === (doc as any).bankAccountId) : undefined; doEmail(docToViewData(doc), template, ba) } },                            { label: 'Send to WhatsApp', icon: <IconWhatsApp />, className: 'text-green-600', onClick: () => { const ba = (doc as any).bankAccountId ? allBankAccounts.find((b: BankAccount) => b.id === (doc as any).bankAccountId) : undefined; doWhatsApp(docToViewData(doc), template, ba) } },
                             ...(doc.type === 'quote' ? [
                               {
                                 label: doc.status === 'sent' ? '✓ Quote Sent' : 'Quote Sent',
