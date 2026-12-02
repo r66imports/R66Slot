@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useMemo } from 'react'
 import Link from 'next/link'
+import DocumentViewer from '@/components/account/DocumentViewer'
 
 interface Item {
   sku: string
@@ -57,6 +58,9 @@ const TABS = [
   { key: 'invoice',    label: 'Invoices' },
 ]
 
+/** Admin documents the client can open full-screen, download and email. */
+const VIEWABLE = new Set(['quote', 'salesorder', 'invoice'])
+
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
 
 function fmt(n: number) {
@@ -73,7 +77,7 @@ export default function OrdersPage() {
   const [entries, setEntries] = useState<Entry[]>([])
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState('all')
-  const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [viewingId, setViewingId] = useState<string | null>(null)
 
   useEffect(() => {
     fetch('/api/account/orders')
@@ -355,14 +359,15 @@ export default function OrdersPage() {
                 : `${entry.items.length} items`
               const outstanding = getOutstanding(entry)
               const isInvoice = entry.type === 'invoice'
-              const isExpanded = expandedId === entry.id
+              const canView = VIEWABLE.has(entry.type)
 
               return (
                 <div key={entry.id}>
                   {/* Row */}
                   <div
-                    className={`px-6 py-4 flex items-center gap-4 ${isInvoice ? 'cursor-pointer hover:bg-gray-50/60 transition-colors' : ''}`}
-                    onClick={() => isInvoice && setExpandedId(isExpanded ? null : entry.id)}
+                    className={`px-6 py-4 flex items-center gap-4 ${canView ? 'cursor-pointer hover:bg-gray-50/60 transition-colors' : ''}`}
+                    onClick={() => canView && setViewingId(entry.id)}
+                    title={canView ? 'Open document' : undefined}
                   >
                     {/* Icon */}
                     <div className="w-10 h-10 rounded-xl bg-gray-50 flex items-center justify-center text-xl flex-shrink-0">
@@ -402,105 +407,22 @@ export default function OrdersPage() {
                       )}
                     </div>
 
-                    {/* Expand chevron for invoices */}
-                    {isInvoice && (
-                      <svg
-                        className={`w-4 h-4 text-gray-400 flex-shrink-0 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
-                        fill="none" stroke="currentColor" viewBox="0 0 24 24"
-                      >
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                    {/* Open full-screen document */}
+                    {canView && (
+                      <svg className="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
                       </svg>
                     )}
                   </div>
 
-                  {/* Expanded invoice detail */}
-                  {isInvoice && isExpanded && (
-                    <div className="bg-gray-50 border-t border-gray-100 px-6 py-4">
-                      <table className="w-full text-sm mb-4">
-                        <thead>
-                          <tr className="text-xs text-gray-400 uppercase border-b border-gray-200">
-                            <th className="text-left pb-2 font-semibold">Item</th>
-                            <th className="text-center pb-2 font-semibold w-16">Qty</th>
-                            <th className="text-right pb-2 font-semibold w-28">Unit Price</th>
-                            <th className="text-right pb-2 font-semibold w-28">Total</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {entry.items.map((item, idx) => (
-                            <tr key={idx} className="border-b border-gray-100">
-                              <td className="py-2 text-gray-700">
-                                {item.sku && <span className="font-mono text-xs text-blue-600 mr-2">{item.sku}</span>}
-                                {item.description}
-                              </td>
-                              <td className="py-2 text-center text-gray-600">{item.qty}</td>
-                              <td className="py-2 text-right text-gray-600">{fmt(item.price)}</td>
-                              <td className="py-2 text-right font-semibold text-gray-900">{fmt(item.price * item.qty)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-
-                      {/* Totals breakdown */}
-                      <div className="flex justify-end">
-                        <div className="w-64 space-y-1 text-sm">
-                          {(() => {
-                            const sub = entry.items.reduce((s, i) => s + i.price * i.qty, 0)
-                            const disc = entry.discountPct ? sub * (entry.discountPct / 100) : 0
-                            const ship = entry.shippingCost ?? 0
-                            const vatBase = sub - disc + ship
-                            const vat = vatBase * 0.15
-                            const paid = entry.amountPaid ?? 0
-                            return (
-                              <>
-                                {disc > 0 && (
-                                  <>
-                                    <div className="flex justify-between text-gray-500">
-                                      <span>Subtotal</span><span>{fmt(sub)}</span>
-                                    </div>
-                                    <div className="flex justify-between text-gray-500">
-                                      <span>Discount ({entry.discountPct}%)</span><span>−{fmt(disc)}</span>
-                                    </div>
-                                  </>
-                                )}
-                                {ship > 0 && (
-                                  <div className="flex justify-between text-gray-500">
-                                    <span>Shipping</span><span>{fmt(ship)}</span>
-                                  </div>
-                                )}
-                                <div className="flex justify-between text-gray-500">
-                                  <span>VAT (15%)</span><span>{fmt(vat)}</span>
-                                </div>
-                                <div className="flex justify-between font-bold text-gray-900 border-t border-gray-200 pt-1">
-                                  <span>Total</span><span>{fmt(entry.total)}</span>
-                                </div>
-                                {paid > 0 && (
-                                  <div className="flex justify-between text-green-600">
-                                    <span>Paid</span><span>−{fmt(paid)}</span>
-                                  </div>
-                                )}
-                                {outstanding > 0 && (
-                                  <div className="flex justify-between font-bold text-red-600 border-t border-red-100 pt-1">
-                                    <span>Amount Due</span><span>{fmt(outstanding)}</span>
-                                  </div>
-                                )}
-                                {outstanding === 0 && paid > 0 && (
-                                  <div className="flex justify-between font-bold text-green-600 border-t border-green-100 pt-1">
-                                    <span>Balance</span><span>Paid in full</span>
-                                  </div>
-                                )}
-                              </>
-                            )
-                          })()}
-                        </div>
-                      </div>
-                    </div>
-                  )}
                 </div>
               )
             })}
           </div>
         )}
       </div>
+
+      {viewingId && <DocumentViewer id={viewingId} onClose={() => setViewingId(null)} />}
     </div>
   )
 }
