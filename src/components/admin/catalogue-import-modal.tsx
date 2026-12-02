@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import {
   detectColumns,
   extractPdfRows,
@@ -36,7 +36,7 @@ interface Props {
   /** The supplier's costing account — the Spare Parts calculator's percentages. */
   account: CostingAccount
   onClose: () => void
-  onImported: (added: number, updated: number) => void
+  onImported: (added: number, updated: number, removed: number) => void
 }
 
 type Stage = 'pick' | 'map' | 'preview'
@@ -81,6 +81,17 @@ export default function CatalogueImportModal({
   const [currency, setCurrency] = useState((supplierCurrency || 'EUR').toUpperCase())
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [maximised, setMaximised] = useState(false)
+  // On by default: the new sheet IS the supplier's list, so a SKU they dropped
+  // (sold out) leaves the catalogue instead of staying orderable at an old price.
+  const [replaceSheet, setReplaceSheet] = useState(true)
+  const [existing, setExisting] = useState<{ sku: string; brand: string }[]>([])
+
+  useEffect(() => {
+    fetch(`/api/admin/supplier-catalogue?supplierId=${encodeURIComponent(supplierId)}&all=true`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => setExisting(Array.isArray(d) ? d : []))
+      .catch(() => setExisting([]))
+  }, [supplierId])
 
   // Follows the currency override, not just the supplier's default, so changing
   // the dropdown re-prices the preview against the right rate.
@@ -205,6 +216,16 @@ export default function CatalogueImportModal({
     return dupes
   }, [included])
 
+  // What a replace import would delete: this supplier + brand's SKUs not ticked here.
+  const toRemove = useMemo(() => {
+    const b = brand.trim().toLowerCase()
+    if (!b || included.length === 0) return [] as string[]
+    const keep = new Set(included.map((r) => r.sku.trim().toUpperCase()))
+    return existing
+      .filter((e) => e.brand.trim().toLowerCase() === b && !keep.has(e.sku.trim().toUpperCase()))
+      .map((e) => e.sku)
+  }, [existing, included, brand])
+
   const commit = async () => {
     if (!brand.trim()) {
       setError('Pick a brand — items without one can never be found on the client sheet.')
@@ -232,11 +253,12 @@ export default function CatalogueImportModal({
             source: 'import',
             active: true,
           })),
+          ...(replaceSheet ? { replace: { supplierId, brand: brand.trim() } } : {}),
         }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data?.error || 'Import failed')
-      onImported(data.added || 0, data.updated || 0)
+      onImported(data.added || 0, data.updated || 0, data.removed || 0)
     } catch (e: any) {
       setError(e?.message || 'Import failed')
       setBusy(false)
@@ -475,6 +497,29 @@ export default function CatalogueImportModal({
                 </div>
               </div>
 
+              <label className="flex items-start gap-2 text-sm bg-gray-50 border border-gray-200 rounded px-3 py-2">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={replaceSheet}
+                  onChange={(e) => setReplaceSheet(e.target.checked)}
+                />
+                <span>
+                  <strong>Replace this sheet</strong> — remove {brand || 'this brand'}’s SKUs that are
+                  not on this list (sold out / dropped by the supplier).
+                  {replaceSheet && toRemove.length > 0 && (
+                    <span className="block text-red-700 mt-1">
+                      {toRemove.length} SKU{toRemove.length === 1 ? '' : 's'} will be deleted:{' '}
+                      {toRemove.slice(0, 20).join(', ')}
+                      {toRemove.length > 20 ? ` …and ${toRemove.length - 20} more` : ''}
+                    </span>
+                  )}
+                  {replaceSheet && toRemove.length === 0 && (
+                    <span className="block text-gray-500 mt-1">Nothing to remove.</span>
+                  )}
+                </span>
+              </label>
+
               {unpriced > 0 && (
                 <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2">
                   Items with no price still import — they show “On request” to clients until you
@@ -664,7 +709,9 @@ export default function CatalogueImportModal({
         <div className="px-5 py-4 border-t border-gray-200 flex items-center justify-between gap-3">
           <p className="text-xs text-gray-500">
             {stage === 'preview'
-              ? 'Existing SKUs for this supplier are updated, not duplicated.'
+              ? replaceSheet
+                ? 'Existing SKUs are updated; SKUs not on this list are removed.'
+                : 'Existing SKUs for this supplier are updated, not duplicated.'
               : 'Nothing is imported until you confirm the preview.'}
           </p>
           <div className="flex gap-2">

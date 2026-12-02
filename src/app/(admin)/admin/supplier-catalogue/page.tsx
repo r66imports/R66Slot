@@ -721,13 +721,13 @@ export default function SupplierCataloguePage() {
           rates={rates}
           account={account}
           onClose={() => setShowImport(false)}
-          onImported={(added, updated) => {
+          onImported={(added, updated, removed) => {
             setShowImport(false)
             setNote({
               kind: 'ok',
               text: `Imported ${added} new item${added === 1 ? '' : 's'}${
                 updated > 0 ? `, updated ${updated} existing` : ''
-              }.`,
+              }${removed > 0 ? `, removed ${removed} not on the new sheet` : ''}.`,
             })
             loadCatalogue(selectedId)
           }}
