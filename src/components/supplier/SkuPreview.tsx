@@ -95,7 +95,7 @@ export function SkuPreviewModal({
       aria-label={`${item.sku} details`}
     >
       <div
-        className="bg-white rounded-lg shadow-xl max-w-[984px] w-full max-h-[90vh] overflow-y-auto"
+        className="bg-white rounded-lg shadow-xl max-w-[1456px] w-full max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 px-5 py-3 border-b border-gray-200">
@@ -116,7 +116,7 @@ export function SkuPreviewModal({
         </div>
 
         <div className="p-5 space-y-4">
-          <div className="bg-gray-50 border border-gray-200 rounded flex items-center justify-center h-[512px] max-h-[60vh]">
+          <div className="bg-gray-50 border border-gray-200 rounded flex items-center justify-center h-[768px] max-h-[calc(90vh-200px)]">
             {item.imageUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
