@@ -1,0 +1,55 @@
+import { blobRead } from '@/lib/blob-storage'
+import { clientQuoteZAR } from '@/lib/preorder-pricing'
+import { getMergedItems } from '@/lib/supplier-catalogue'
+import { PRICE_DISCLAIMER, type SupplierCatalogueItem } from '@/types/supplier-preorder'
+import SlotItTest, { type SlotItCard } from '@/components/pages/SlotItTest'
+
+/**
+ * Test brand page for Slot.it, built straight from the Supplier Catalogue
+ * (Slotcars Supply rows) merged with Inventory — the same source clients
+ * order from on Supplier Pre Orders.
+ *
+ * Client-safe only: wholesale, MSRP and the costing percentages never leave
+ * the server. Each card gets the one Rand price a client would be quoted
+ * (clientQuoteZAR: shelf price when in stock, otherwise the estimate).
+ *
+ * Hidden test page — noindex, not linked from the menu.
+ */
+export const dynamic = 'force-dynamic'
+
+export const metadata = {
+  title: 'Slot.it - Test Page - Route 66',
+  description: 'Slot.it cars, chassis and parts at Route 66',
+  robots: { index: false, follow: false },
+}
+
+export default async function SlotItTestPage() {
+  const [items, catalogue] = await Promise.all([
+    getMergedItems({ brands: ['Slot.it'], limit: 1000 }),
+    blobRead<SupplierCatalogueItem[]>('data/supplier-catalogue.json', []),
+  ])
+
+  const categoryBySku = new Map<string, string>()
+  for (const row of catalogue) {
+    if (row.sku && row.category) categoryBySku.set(row.sku.trim().toUpperCase(), row.category.trim())
+  }
+
+  const cards: SlotItCard[] = items.map((i) => {
+    const quote = clientQuoteZAR({
+      qtyAvailable: i.qtyAvailable,
+      retailZAR: i.retailZAR,
+      estRetailZAR: i.estRetailZAR,
+    })
+    return {
+      sku: i.sku,
+      description: i.description,
+      category: categoryBySku.get(i.sku) || 'Other',
+      imageUrl: i.imageUrl,
+      priceZAR: quote.amount,
+      priceBasis: quote.basis,
+      qtyAvailable: Math.max(0, i.qtyAvailable || 0),
+    }
+  })
+
+  return <SlotItTest items={cards} disclaimer={PRICE_DISCLAIMER} />
+}
