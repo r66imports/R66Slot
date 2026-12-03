@@ -2552,7 +2552,7 @@ function doPrint(data: DocViewData, template: OrderTemplate, selectedBankAccount
   document.body.appendChild(overlay)
 }
 
-async function doEmail(data: DocViewData, template: OrderTemplate, selectedBankAccount?: BankAccount) {
+async function doEmail(data: DocViewData, template: OrderTemplate, selectedBankAccount?: BankAccount): Promise<boolean> {
   const docLabel = data.docType === 'quote' ? 'Quote' : data.docType === 'salesorder' ? 'Sales Order' : 'Invoice'
   const subtotal = data.lineItems.reduce((s, l) => s + lineAmt(l), 0)
   const discountAmt = subtotal * (data.discountPct || 0) / 100
@@ -2639,14 +2639,18 @@ async function doEmail(data: DocViewData, template: OrderTemplate, selectedBankA
     const result = await res.json()
     if (result.success) {
       alert(`✓ ${docLabel} emailed to ${data.clientEmail}`)
+      return true
     } else if (result.mailto) {
       // SMTP not configured on server — open local mail client as fallback
       window.location.href = mailtoUrl
+      return true
     } else {
       alert(`Failed to send email: ${result.error || 'Unknown error'}`)
+      return false
     }
   } catch {
     window.location.href = mailtoUrl
+    return true
   }
 }
 
@@ -5796,7 +5800,16 @@ function OrdersPageInner() {
                             },
                             { label: 'View', icon: <IconView />, onClick: () => viewDocument(doc) },
                             { label: 'Print', icon: <IconPrint />, onClick: () => { const ba = (doc as any).bankAccountId ? allBankAccounts.find((b: BankAccount) => b.id === (doc as any).bankAccountId) : undefined; doPrint(docToViewData(doc), template, ba) } },
-                            { label: 'Email', icon: <IconEmail />, onClick: () => { const ba = (doc as any).bankAccountId ? allBankAccounts.find((b: BankAccount) => b.id === (doc as any).bankAccountId) : undefined; doEmail(docToViewData(doc), template, ba) } },                            { label: 'Send to WhatsApp', icon: <IconWhatsApp />, className: 'text-green-600', onClick: () => { const ba = (doc as any).bankAccountId ? allBankAccounts.find((b: BankAccount) => b.id === (doc as any).bankAccountId) : undefined; doWhatsApp(docToViewData(doc), template, ba) } },
+                            { label: 'Email', icon: <IconEmail />, onClick: async () => {
+                              const ba = (doc as any).bankAccountId ? allBankAccounts.find((b: BankAccount) => b.id === (doc as any).bankAccountId) : undefined
+                              const sent = await doEmail(docToViewData(doc), template, ba)
+                              // Emailing a Draft quote marks it Sent (row turns green), same as the Quote Sent toggle.
+                              if (sent && doc.type === 'quote' && doc.status === 'draft') {
+                                const res = await fetch(`/api/admin/orders/documents/${doc.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'sent' }) })
+                                if (res.ok) setDocuments(prev => prev.map(d => d.id === doc.id ? { ...d, status: 'sent' } : d))
+                              }
+                            } },
+                                                        { label: 'Send to WhatsApp', icon: <IconWhatsApp />, className: 'text-green-600', onClick: () => { const ba = (doc as any).bankAccountId ? allBankAccounts.find((b: BankAccount) => b.id === (doc as any).bankAccountId) : undefined; doWhatsApp(docToViewData(doc), template, ba) } },
                             ...(doc.type === 'quote' ? [
                               {
                                 label: doc.status === 'sent' ? '✓ Quote Sent' : 'Quote Sent',
