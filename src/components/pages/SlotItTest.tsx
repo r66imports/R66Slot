@@ -12,6 +12,8 @@ export interface SlotItCard {
   priceZAR: number
   priceBasis: 'retail' | 'estimate'
   qtyAvailable: number
+  /** Active Inventory product → card opens /product/<id>; null → Supplier Pre Orders. */
+  productId: string | null
 }
 
 type Sort = 'sku' | 'price-asc' | 'price-desc' | 'stock'
@@ -115,8 +117,12 @@ export default function SlotItTest({ items, disclaimer }: { items: SlotItCard[];
 
         {/* Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+          {/* A stocked product opens its product page (cars show their parts diagram there);
+              a catalogue-only line has no page, so it goes to Supplier Pre Orders to request it. */}
           {shown.map((i) => (
-            <div key={i.sku} className="bg-white rounded-lg shadow-sm hover:shadow-lg transition-shadow overflow-hidden flex flex-col">
+            <Link key={i.sku} href={i.productId ? `/product/${i.productId}` : '/account/supplier-preorders'}
+              title={i.productId ? undefined : 'Request it on Supplier Pre Orders'}
+              className="bg-white rounded-lg shadow-sm hover:shadow-lg hover:ring-1 hover:ring-red-300 transition-shadow overflow-hidden flex flex-col">
               <div className="aspect-square bg-white flex items-center justify-center p-3 border-b border-gray-100">
                 {i.imageUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -144,9 +150,12 @@ export default function SlotItTest({ items, disclaimer }: { items: SlotItCard[];
                       Order in{i.priceZAR > 0 ? ' · est. price' : ''}
                     </span>
                   )}
+                  <span className="block mt-2 text-xs font-semibold text-red-600">
+                    {i.productId ? 'View product →' : 'Request on Supplier Pre Orders →'}
+                  </span>
                 </div>
               </div>
-            </div>
+            </Link>
           ))}
         </div>
 

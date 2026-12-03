@@ -1,4 +1,5 @@
 import { blobRead } from '@/lib/blob-storage'
+import { db } from '@/lib/db'
 import { clientQuoteZAR } from '@/lib/preorder-pricing'
 import { getMergedItems } from '@/lib/supplier-catalogue'
 import { PRICE_DISCLAIMER, type SupplierCatalogueItem } from '@/types/supplier-preorder'
@@ -34,6 +35,22 @@ export default async function SlotItTestPage() {
     if (row.sku && row.category) categoryBySku.set(row.sku.trim().toUpperCase(), row.category.trim())
   }
 
+  // Product page links: only ACTIVE Inventory products have a public page.
+  // Anything else (draft, catalogue-only) goes to Supplier Pre Orders.
+  const productIdBySku = new Map<string, string>()
+  if (items.length > 0) {
+    const res = await db
+      .query(
+        `SELECT id, UPPER(TRIM(sku)) AS sku FROM products
+          WHERE status = 'active' AND UPPER(TRIM(sku)) = ANY($1)`,
+        [items.map((i) => i.sku)]
+      )
+      .catch(() => ({ rows: [] as { id: string; sku: string }[] }))
+    for (const r of res.rows as { id: string; sku: string }[]) {
+      if (!productIdBySku.has(r.sku)) productIdBySku.set(r.sku, r.id)
+    }
+  }
+
   const cards: SlotItCard[] = items.map((i) => {
     const quote = clientQuoteZAR({
       qtyAvailable: i.qtyAvailable,
@@ -48,6 +65,7 @@ export default async function SlotItTestPage() {
       priceZAR: quote.amount,
       priceBasis: quote.basis,
       qtyAvailable: Math.max(0, i.qtyAvailable || 0),
+      productId: productIdBySku.get(i.sku) || null,
     }
   })
 
