@@ -12,6 +12,7 @@ import {
 import CatalogueImportModal from '@/components/admin/catalogue-import-modal'
 import SidewaysSyncPanel from '@/components/admin/sideways-sync-panel'
 import NsrSyncPanel from '@/components/admin/nsr-sync-panel'
+import CatalogueAutoScanPanel from '@/components/admin/catalogue-auto-scan-panel'
 import { SIDEWAYS_SUPPLIER_ID } from '@/lib/sideways-boutique'
 import type { CostingAccount, SupplierCatalogueItem } from '@/types/supplier-preorder'
 
@@ -36,6 +37,8 @@ const IS_SCS = /slot\s*cars?\s*supply/i
 interface ScsStatus {
   job: { running: boolean; progress: string }
   configured: boolean
+  /** Rows a finished scan staged — waiting for Apply / Discard. */
+  staged: number
   report: null | {
     startedAt: string
     finishedAt: string | null
@@ -112,7 +115,7 @@ export default function SupplierCataloguePage() {
   }, [isScs, scs?.job.running])
 
   const startScs = async () => {
-    if (!window.confirm('Update wholesale and MSRP for every Slotcar Supply row from their site (signed in)? Rows that have never had it also get their description from the Slotcar Supply product title. This takes about an hour and only changes existing rows.')) return
+    if (!window.confirm('Update wholesale and MSRP for every Slotcar Supply row from their site (signed in)? Rows that have never had it also get their description from the Slotcar Supply product title. This takes about an hour. Full scans only: nothing changes until you review the result and press Apply.')) return
     const res = await fetch('/api/admin/supplier-catalogue/scs-sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -121,6 +124,36 @@ export default function SupplierCataloguePage() {
     const out = await res.json().catch(() => ({}))
     if (!res.ok) setNote({ kind: 'err', text: out.error || 'Could not start the update' })
     await loadScs()
+  }
+
+  const reviewScs = async (action: 'apply' | 'discard') => {
+    const n = scs?.staged || 0
+    const ok = window.confirm(
+      action === 'apply'
+        ? `Apply the reviewed Slotcar Supply scan to ${n} rows (wholesale, MSRP and first-time descriptions)?`
+        : `Discard the Slotcar Supply scan? ${n} staged rows are thrown away; the catalogue is not changed.`
+    )
+    if (!ok) return
+    const res = await fetch('/api/admin/supplier-catalogue/scs-sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+    })
+    const out = await res.json().catch(() => ({}))
+    if (!res.ok) setNote({ kind: 'err', text: out.error || 'Failed' })
+    else setNote({ kind: 'ok', text: action === 'apply' ? `Applied ${out.applied} Slotcar Supply rows` : 'Slotcar Supply scan discarded' })
+    await loadScs()
+    if (supplier) loadCatalogue(supplier.id)
+  }
+
+  const openScanner = (key: 'scs' | 'nsr' | 'sideways') => {
+    const match = suppliers.find((s) =>
+      key === 'sideways' ? s.id === SIDEWAYS_SUPPLIER_ID : key === 'nsr' ? isNsrSupplier(s.name) : IS_SCS.test(s.name || '')
+    )
+    if (match) {
+      setSelectedId(match.id)
+      if (key === 'scs') setShowScsReport(true)
+    }
   }
 
   const stopScs = async () => {
@@ -154,6 +187,9 @@ export default function SupplierCataloguePage() {
         // Deliberately NOT list[0]: auto-selecting the first supplier opened the
         // page on NSR and invited edits to whichever sheet happened to sort
         // first. Nothing is selected until an admin picks one.
+        // An explicit ?supplier= link (the Update Sideways bookmark) is a pick.
+        const wanted = new URLSearchParams(window.location.search).get('supplier')
+        if (wanted && list.some((s) => s.id === wanted)) setSelectedId(wanted)
       }
       if (aRes.ok) setAccounts(await aRes.json())
       if (rRes.ok) setRates((await rRes.json()).rates || {})
@@ -346,6 +382,8 @@ export default function SupplierCataloguePage() {
           {note.text}
         </div>
       )}
+
+      <CatalogueAutoScanPanel onOpen={openScanner} />
 
       {/* Supplier + brands */}
       <div className="bg-white rounded-lg shadow-sm p-5 space-y-4">
@@ -617,6 +655,24 @@ export default function SupplierCataloguePage() {
                 <button type="button" onClick={() => setShowScsReport((v) => !v)} className="underline">
                   {showScsReport ? 'Hide report' : 'Show report'}
                 </button>
+                {scs.staged > 0 && (
+                  <span className="ml-auto flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => reviewScs('apply')}
+                      className="px-3 py-1.5 text-sm font-medium rounded-md bg-blue-700 text-white hover:bg-blue-800"
+                    >
+                      Apply {scs.staged} rows
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => reviewScs('discard')}
+                      className="px-3 py-1.5 text-sm font-medium rounded-md border border-blue-300 bg-white hover:bg-blue-50"
+                    >
+                      Discard
+                    </button>
+                  </span>
+                )}
               </div>
             ) : null}
             {showScsReport && scs.report && !scs.job.running && (

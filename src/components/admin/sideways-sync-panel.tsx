@@ -1,8 +1,8 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ScannedItem } from '@/lib/sideways-boutique'
-import { SIDEWAYS_BROWSER_SCRIPT } from '@/lib/sideways-browser-script'
+import { sidewaysBookmarklet, SIDEWAYS_SHOP_ORIGIN } from '@/lib/sideways-browser-script'
 
 /**
  * Supplier Catalogue → Sideways: log in to slotcar-boutique.com, scan the
@@ -37,11 +37,55 @@ export default function SidewaysSyncPanel({ onApplied }: { onApplied: () => void
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
   const [filter, setFilter] = useState<'flagged' | 'all'>('flagged')
+  // Opened by the Update Sideways bookmark: wait for the scan to arrive from the shop tab.
+  const [receiving, setReceiving] = useState(false)
+  const [scanProgress, setScanProgress] = useState('')
+  const bookmarkRef = useRef<HTMLAnchorElement>(null)
 
   const load = useCallback(async () => {
     const r = await fetch('/api/admin/supplier-catalogue/sideways-sync', { cache: 'no-store' })
     if (r.ok) setSt(await r.json())
   }, [])
+
+  // React refuses javascript: hrefs in JSX, so the bookmark link gets its href directly.
+  useEffect(() => {
+    bookmarkRef.current?.setAttribute('href', sidewaysBookmarklet(window.location.origin))
+  }, [!!st])
+
+  useEffect(() => {
+    setReceiving(new URLSearchParams(window.location.search).get('sideways') === 'receive')
+    let handled = false
+    const onMessage = async (e: MessageEvent) => {
+      if (e.origin !== SIDEWAYS_SHOP_ORIGIN || !e.data || typeof e.data !== 'object') return
+      if (e.data.type === 'sideways-progress') {
+        setReceiving(true)
+        setScanProgress(String(e.data.text || ''))
+        return
+      }
+      if (e.data.type !== 'sideways-scan' || !Array.isArray(e.data.items)) return
+      // Confirm every copy (the shop tab re-sends until it hears back), upload once.
+      ;(e.source as Window | null)?.postMessage({ type: 'sideways-received' }, e.origin)
+      if (handled) return
+      handled = true
+      setScanProgress(`Received ${e.data.items.length} items — uploading…`)
+      const r = await fetch('/api/admin/supplier-catalogue/sideways-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'upload', items: e.data.items, log: e.data.log }),
+      })
+      const d = await r.json().catch(() => ({}))
+      setReceiving(false)
+      setScanProgress('')
+      setMsg(
+        r.ok
+          ? { kind: 'ok', text: `Scan received — ${d.summary.total} items, ${d.summary.mapped} with a category. Check the flagged list, then press Apply to catalogue.` }
+          : { kind: 'err', text: d.error || 'Upload failed' }
+      )
+      load()
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [load])
 
   useEffect(() => {
     load()
@@ -107,21 +151,10 @@ export default function SidewaysSyncPanel({ onApplied }: { onApplied: () => void
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(SIDEWAYS_BROWSER_SCRIPT)
-                setMsg({ kind: 'ok', text: 'Script copied. On slotcar-boutique.com (signed in): F12 → Console → paste → Enter. Then upload sideways-scan.json here.' })
-              } catch {
-                setMsg({ kind: 'err', text: 'Could not copy — your browser blocked the clipboard' })
-              }
-            }}
-            className="px-3 py-2 text-sm rounded-md border border-gray-300 hover:bg-gray-50"
+          <label
+            className={`px-3 py-2 text-sm rounded-md border border-gray-300 hover:bg-gray-50 cursor-pointer ${busy ? 'opacity-40 pointer-events-none' : ''}`}
+            title="Only if the bookmark saved sideways-scan.json instead of sending it here"
           >
-            Copy browser script
-          </button>
-          <label className={`px-3 py-2 text-sm font-medium rounded-md bg-gray-900 text-white hover:bg-gray-800 cursor-pointer ${busy ? 'opacity-40 pointer-events-none' : ''}`}>
             Upload scan file
             <input
               type="file"
@@ -140,14 +173,6 @@ export default function SidewaysSyncPanel({ onApplied }: { onApplied: () => void
               }}
             />
           </label>
-          <button
-            type="button"
-            disabled={busy || st.job.running || !st.configured}
-            onClick={() => post({ action: 'scan' })}
-            className="px-3 py-2 text-sm font-medium rounded-md bg-gray-900 text-white hover:bg-gray-800 disabled:opacity-40"
-          >
-            {st.job.running ? 'Scanning…' : 'Scan catalogue'}
-          </button>
           <button
             type="button"
             disabled={busy || st.job.running || !st.scannedAt}
@@ -171,13 +196,30 @@ export default function SidewaysSyncPanel({ onApplied }: { onApplied: () => void
         </div>
       </div>
 
-      {!st.configured && (
-        <p className="text-sm text-red-700 bg-red-50 rounded p-2 mb-3">
-          Railway variables SIDEWAYS_BOUTIQUE_EMAIL and SIDEWAYS_BOUTIQUE_PASSWORD are not set.
+      {/* How to update — the server cannot reach the shop, so the scan starts from the admin's browser. */}
+      <div className="flex flex-col md:flex-row md:items-center gap-3 rounded-md border border-blue-100 bg-blue-50 p-3 mb-3 text-sm">
+        <a
+          ref={bookmarkRef}
+          onClick={(e) => {
+            e.preventDefault()
+            setMsg({ kind: 'err', text: 'Drag this button to your bookmarks bar — then click it while on slotcar-boutique.com.' })
+          }}
+          className="inline-block px-3 py-2 rounded-md bg-gray-900 text-white font-medium cursor-grab whitespace-nowrap"
+          title="Drag me to your bookmarks bar"
+        >
+          🔖 Update Sideways
+        </a>
+        <ol className="list-decimal list-inside text-gray-700 space-y-0.5">
+          <li><b>Once:</b> drag the button to your Chrome bookmarks bar (Ctrl+Shift+B shows the bar).</li>
+          <li>To update: open slotcar-boutique.com signed in, click <b>Update Sideways</b>. This page opens and fills in by itself — then press <b>Apply to catalogue</b>.</li>
+        </ol>
+      </div>
+
+      {receiving && (
+        <p className="text-sm text-blue-800 bg-blue-50 rounded p-2 mb-3">
+          ⏳ {scanProgress || 'Waiting for the scan from slotcar-boutique.com — keep that tab open…'}
         </p>
       )}
-      {st.job.running && <p className="text-sm text-gray-700 mb-3">⏳ {st.job.progress}</p>}
-      {st.job.error && <p className="text-sm text-red-700 bg-red-50 rounded p-2 mb-3">{st.job.error}</p>}
       {msg && (
         <p className={`text-sm rounded p-2 mb-3 ${msg.kind === 'ok' ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-700'}`}>
           {msg.text}
@@ -198,7 +240,7 @@ export default function SidewaysSyncPanel({ onApplied }: { onApplied: () => void
 
           {unplaced.length > 0 && (
             <div className="mb-4">
-              <h3 className="text-sm font-semibold text-gray-800 mb-2">Map a supplier category (fixes every item in it)</h3>
+              <h3 className="text-sm font-semibold text-gray-800 mb-2">Map a supplier category (fills in its items that have no category)</h3>
               <div className="grid gap-2 sm:grid-cols-2">
                 {unplaced.map(([leaf, n]) => (
                   <label key={leaf} className="flex items-center gap-2 text-sm">
