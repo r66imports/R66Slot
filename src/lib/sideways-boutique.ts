@@ -398,6 +398,8 @@ export async function scanCatalogue(opts: {
  */
 const RULES: { re: RegExp; cats: string[]; titleOnly?: boolean }[] = [
   // Their "Cable" category also holds chassis, axles and screws — so cable is read off the title only.
+  // Ahead of cable: SWCA/03 "Cable Ultra Flex Brass Eyelet" is eyelets (user, 2 Dec 2026).
+  { re: /œillet|oeillet|eyelets?|eylets?/i, cats: ['Eyelets'] },
   // Cables are Electrical (user, 2 Dec 2026).
   { re: /câble|\bcable\b|wire|électrique|electrical/i, cats: ['Electrical'], titleOnly: true },
   { re: /toutes les|\ball (gt3|group|grand)/i, cats: ['Livery Cars', 'Slotcar'] },
@@ -530,11 +532,16 @@ export function mapCategory(
   const pick = (cats: string[]) => cats.map((c) => live.get(c.toLowerCase())).find(Boolean)
   const fr = item.supplierPathFr || item.supplierPath
 
-  // 1. A mapping the admin chose for this supplier category beats every rule.
-  //    Keyed on the English name; a mapping saved against the French name still counts.
-  for (let i = item.supplierPath.length - 1; i >= 0; i--) {
-    const o = overrides[item.supplierPath[i]] || overrides[fr[i]]
-    if (o) return live.has(o.toLowerCase()) ? { category: live.get(o.toLowerCase())!, flag: '' } : { category: '', flag: 'missing-category', suggested: o }
+  // A mapping the admin chose on the panel dropdown, keyed on the English name (or the
+  // French). It fills in items the rules could NOT place — it never overrides a rule:
+  // "Cable → Electrical" once sent 65 chassis/axles/screws (misfiled by the supplier
+  // under Cable) to Electrical.
+  const override = (): MapResult | null => {
+    for (let i = item.supplierPath.length - 1; i >= 0; i--) {
+      const o = overrides[item.supplierPath[i]] || overrides[fr[i]]
+      if (o) return live.has(o.toLowerCase()) ? { category: live.get(o.toLowerCase())!, flag: '' } : { category: '', flag: 'missing-category', suggested: o }
+    }
+    return null
   }
 
   // 2. Supplier category (French and English together), leaf first, then the product title.
@@ -552,7 +559,11 @@ export function mapCategory(
     }
   }
 
-  // 3. What Inventory already says about this SKU.
+  // 3. The admin's dropdown mapping for this supplier category.
+  const o = override()
+  if (o) return o
+
+  // 4. What Inventory already says about this SKU.
   if (inventoryCategory && live.has(inventoryCategory.toLowerCase())) return { category: live.get(inventoryCategory.toLowerCase())!, flag: '' }
 
   // 4. A plain race-car title.
