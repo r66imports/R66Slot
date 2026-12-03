@@ -8,12 +8,18 @@ import {
   carsForSku, carsUsingPart, isSlotItCar, parseCarSku, partGroupsFor, PART_GROUPS,
   type SlotItCarRow,
 } from '@/lib/slotit-parts-match'
+import { blobRead } from '@/lib/blob-storage'
+import {
+  candidateSkus, resolveCodes, SLOTIT_DIAGRAM_KEYS,
+  type SlotItDiagramIndex, type StoredSlotItCar,
+} from '@/lib/slotit-diagrams-parse'
 
 /**
  * GET /api/slotit-parts?sku=CA15A&brand=Slot.it
  *
  * Slot.it matching parts for a product page.
- *  - A car SKU → the parts the Slot.it catalogue lists for that car, grouped.
+ *  - A car SKU → the parts the Slot.it catalogue lists for that car, grouped,
+ *    plus slot.it's BODY / CHASSIS parts diagrams (pins resolved to our SKUs).
  *  - A part SKU → the catalogue cars it fits, with any of those cars we sell.
  *
  * Public (outside /api/admin, so no middleware gate). Anonymous callers get only
@@ -44,7 +50,61 @@ function firstImage(p: ProductRow): string {
   return (p.image_url || (Array.isArray(p.images) ? p.images.find(Boolean) : '') || '').trim()
 }
 
+/**
+ * The slot.it parts diagram for a car SKU (imported by
+ * /api/admin/slotit-diagrams/import). Exact livery first — CA15A → CA15A. When
+ * slot.it has no page for that livery, another livery of the same car is shown
+ * and flagged, since the chassis is shared but body parts can differ.
+ */
+async function loadDiagram(sku: string): Promise<{ car: StoredSlotItCar; otherLivery: boolean } | null> {
+  const parsed = parseCarSku(sku)
+  if (!parsed) return null
+  const index = await blobRead<SlotItDiagramIndex>(SLOTIT_DIAGRAM_KEYS.index, { updatedAt: '', cars: {} })
+  const exact = `CA${parsed.num}${parsed.variant}`.toUpperCase()
+  const sameCar = Object.keys(index.cars)
+    .filter((c) => {
+      const m = c.match(/^CA(\d+)/)
+      return m && Number(m[1]) === parsed.num
+    })
+    .sort((a, b) => (index.cars[b].pins - index.cars[a].pins) || a.localeCompare(b))
+  const code = index.cars[exact] ? exact : sameCar[0]
+  if (!code) return null
+  const car = await blobRead<StoredSlotItCar | null>(SLOTIT_DIAGRAM_KEYS.car(code), null)
+  return car ? { car, otherLivery: code !== exact } : null
+}
+
+/**
+ * Storefront answers are cached per SKU for 5 minutes in this server's memory:
+ * the lookup loads the whole supplier catalogue, and the answer barely changes
+ * minute to minute. Stock/price in the section can therefore lag up to 5 min —
+ * the product's own Add to Cart reads stock directly and is unaffected. Admin
+ * calls are never cached or served from cache, so Product Edit is always live.
+ */
+const CACHE_TTL_MS = 5 * 60 * 1000
+const CACHE_MAX = 500
+const cache = new Map<string, { at: number; body: unknown }>()
+
 export async function GET(req: NextRequest) {
+  const key = `${upper(req.nextUrl.searchParams.get('sku') || '')}|${(req.nextUrl.searchParams.get('brand') || '').trim().toLowerCase()}`
+  const admin = await hasAdminSession()
+  if (!admin) {
+    const hit = cache.get(key)
+    if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
+      return NextResponse.json(hit.body, { headers: { 'X-Slotit-Cache': 'hit' } })
+    }
+  }
+  const res = await build(req, admin)
+  if (!admin && res.status === 200) {
+    const body = await res.clone().json()
+    cache.delete(key)
+    cache.set(key, { at: Date.now(), body })
+    // Map keeps insertion order — drop the oldest past the cap.
+    while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string)
+  }
+  return res
+}
+
+async function build(req: NextRequest, admin: boolean) {
   const sku = upper(req.nextUrl.searchParams.get('sku') || '')
   const brand = (req.nextUrl.searchParams.get('brand') || '').trim()
   const empty = { kind: 'none' as const, cars: [], groups: [], fits: [] }
@@ -53,29 +113,31 @@ export async function GET(req: NextRequest) {
   const isCar = isSlotItCar(sku, brand)
   const carRows = isCar ? carsForSku(CARS, sku) : []
   const fitRows = !isCar && isSlotItBrand(brand) ? carsUsingPart(CARS, sku) : []
-  if (carRows.length === 0 && fitRows.length === 0) return NextResponse.json(empty)
-
-  const admin = await hasAdminSession()
 
   try {
-    if (carRows.length > 0) {
+    const found = isCar ? await loadDiagram(sku) : null
+    if (carRows.length === 0 && !found && fitRows.length === 0) return NextResponse.json(empty)
+
+    if (carRows.length > 0 || found) {
       // One merged parts list across the rows (CA04/05 style codes, or an
       // ambiguous livery that matched two rows) — a part listed twice shows once.
-      const groups = PART_GROUPS.map((g) => ({
-        key: g.key,
-        label: g.label,
+      const groups: { key: string; label: string; skus: string[] }[] = PART_GROUPS.map((g) => ({
+        key: g.key as string,
+        label: g.label as string,
         skus: [...new Set(carRows.flatMap((c) => partGroupsFor(c).find((x) => x.key === g.key)?.skus || []))],
       })).filter((g) => g.skus.length > 0)
 
-      const allSkus = [...new Set(groups.flatMap((g) => g.skus))]
+      // Diagram pin codes are hyphen tokens; look up every join they could make.
+      const pinTokens = found ? found.car.diagrams.flatMap((d) => d.pins.map((p) => p.tokens)) : []
+      const lookup = [...new Set([...groups.flatMap((g) => g.skus), ...pinTokens.flatMap(candidateSkus)])]
       const [prodRes, merged] = await Promise.all([
         db.query(
           `SELECT id, sku, title, price, discount_pct, quantity, image_url, images, status
              FROM products
             WHERE UPPER(TRIM(sku)) = ANY($1) AND status != 'archived'`,
-          [allSkus]
+          [lookup]
         ),
-        getMergedItems({ skus: allSkus, limit: 1000 }),
+        getMergedItems({ skus: lookup, limit: 1000 }),
       ])
       const bySku = new Map<string, ProductRow>()
       for (const p of prodRes.rows as ProductRow[]) {
@@ -84,6 +146,28 @@ export async function GET(req: NextRequest) {
         if (!bySku.has(k) || p.status === 'active') bySku.set(k, p)
       }
       const cat = new Map(merged.map((m) => [m.sku, m]))
+      const known = new Set([...bySku.keys(), ...cat.keys()])
+
+      const diagrams = found
+        ? found.car.diagrams.map((d) => ({
+            kind: d.kind,
+            image: d.image,
+            pins: d.pins.map((p) => ({
+              top: p.top,
+              left: p.left,
+              image: p.image,
+              label: p.label,
+              skus: resolveCodes(p.tokens, known),
+            })),
+          }))
+        : []
+
+      // Parts on the diagram that the catalogue table does not list get their own group.
+      const listed = new Set(groups.flatMap((g) => g.skus))
+      const extra = [...new Set(diagrams.flatMap((d) => d.pins.flatMap((p) => p.skus)))].filter((s) => !listed.has(s))
+      if (extra.length > 0) {
+        groups.push({ key: 'diagram', label: carRows.length ? 'Also on the slot.it diagram' : 'Parts on the slot.it diagram', skus: extra })
+      }
 
       const item = (code: string) => {
         const p = bySku.get(code)
@@ -113,6 +197,17 @@ export async function GET(req: NextRequest) {
         kind: 'car',
         cars: carRows.map((c) => ({ model: c.model, carCode: c.carCode, note: c.note || '', pages: c.cataloguePages })),
         groups: groups.map((g) => ({ key: g.key, label: g.label, items: g.skus.map(item) })),
+        diagram: found
+          ? {
+              code: found.car.code,
+              model: found.car.model,
+              subtitle: found.car.subtitle,
+              sourceUrl: found.car.sourceUrl,
+              albumPdf: found.car.albumPdf,
+              otherLivery: found.otherLivery,
+              diagrams,
+            }
+          : null,
         fits: [],
       })
     }
