@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useLocalCart } from '@/context/local-cart-context'
 import { retailDiscountPct, sellingPrice } from '@/lib/retail-discount'
+import SlotItMatchingParts from '@/components/slotit/SlotItMatchingParts'
 
 export default function ProductDetailClient({ id }: { id: string }) {
   const [product, setProduct] = useState<any>(null)
@@ -194,6 +195,9 @@ export default function ProductDetailClient({ id }: { id: string }) {
           )}
         </div>
       </div>
+
+      {/* Slot.it only — renders nothing for products the parts catalogue does not cover. */}
+      {product.sku && <SlotItMatchingParts sku={product.sku} brand={product.brand || ''} mode="store" />}
     </div>
   )
 }

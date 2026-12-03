@@ -1,0 +1,1963 @@
+{
+ "source": "Slot.it Spare Parts catalogue (Issuu spareparts_slotit_policar_2024, released Dec 2024), pages 54-58 and 66-69",
+ "cars": [
+  {
+   "model": "Alfa Romeo 155 V6 TI (1993/94)",
+   "carCode": "CA35",
+   "match": {
+    "nums": [
+     35
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS35t-60"
+    ],
+    "spareParts": [
+     "CS35p"
+    ],
+    "transparent": [
+     "CS35v",
+     "CS35vlx"
+    ],
+    "cockpitPolycarbonate": [
+     "CS35lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA35z"
+    ],
+    "bodyKit": [
+     "CS35b"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Alfa Romeo 155 V6 TI (1995)",
+   "carCode": "CA40",
+   "match": {
+    "nums": [
+     40
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS40t-60"
+    ],
+    "spareParts": [
+     "CS35p",
+     "CS40p"
+    ],
+    "transparent": [
+     "CS35v",
+     "CS35vlx"
+    ],
+    "cockpitPolycarbonate": [
+     "CS35lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA40z"
+    ],
+    "bodyKit": [
+     "CS50b"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Alfa Romeo 155 V6 TI (1994/95)",
+   "carCode": "CA50",
+   "match": {
+    "nums": [
+     50
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS50t-60"
+    ],
+    "spareParts": [
+     "CS35p",
+     "CS40p"
+    ],
+    "transparent": [
+     "CS35v",
+     "CS35vlx"
+    ],
+    "cockpitPolycarbonate": [
+     "CS35lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [],
+    "bodyKit": [
+     "CS50b"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Alfa Romeo 155 V6 TI (1996)",
+   "carCode": "CA45",
+   "match": {
+    "nums": [
+     45
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS45t-60"
+    ],
+    "spareParts": [
+     "CS35p",
+     "CS40p"
+    ],
+    "transparent": [
+     "CS35v",
+     "CS35vlx"
+    ],
+    "cockpitPolycarbonate": [
+     "CS35lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA45z"
+    ],
+    "bodyKit": [],
+    "wheelInserts": []
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Datsun 510",
+   "carCode": "CA59",
+   "match": {
+    "nums": [
+     59
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS59t"
+    ],
+    "spareParts": [
+     "CS59p"
+    ],
+    "transparent": [
+     "CS59v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS59lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA59z"
+    ],
+    "bodyKit": [
+     "CS59b"
+    ],
+    "wheelInserts": [
+     "PA86"
+    ]
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Mercedes 190E",
+   "carCode": "CA44",
+   "match": {
+    "nums": [
+     44
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS44t1"
+    ],
+    "spareParts": [
+     "CS44p"
+    ],
+    "transparent": [
+     "CS44v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS44lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA44z1"
+    ],
+    "bodyKit": [
+     "CS44b1"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Mercedes C-Class (1994/95)",
+   "carCode": "CA53",
+   "match": {
+    "nums": [
+     53
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS53t"
+    ],
+    "spareParts": [
+     "CS53p"
+    ],
+    "transparent": [
+     "CS53v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS53lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA53z"
+    ],
+    "bodyKit": [
+     "CS53b"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Mercedes C-Class (1995/96)",
+   "carCode": "CA54",
+   "match": {
+    "nums": [
+     54
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS54t"
+    ],
+    "spareParts": [
+     "CS53p"
+    ],
+    "transparent": [
+     "CS53v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS53lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA54z"
+    ],
+    "bodyKit": [
+     "CS53b"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Nissan Skyline GT-R R32",
+   "carCode": "CA47",
+   "match": {
+    "nums": [
+     47
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS47t"
+    ],
+    "spareParts": [
+     "CS47p"
+    ],
+    "transparent": [
+     "CS47v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS47lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA47z"
+    ],
+    "bodyKit": [
+     "CS47b"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Opel Calibra V6",
+   "carCode": "CA36",
+   "match": {
+    "nums": [
+     36
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS36t-60",
+     "CS36t-60b"
+    ],
+    "spareParts": [
+     "CS36p"
+    ],
+    "transparent": [
+     "CS36v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS36lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA36z1"
+    ],
+    "bodyKit": [
+     "CS36b"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Jaguar XJR12",
+   "carCode": "CA13",
+   "match": {
+    "nums": [
+     13
+    ]
+   },
+   "parts": {
+    "chassis": [],
+    "spareParts": [
+     "CS07p"
+    ],
+    "transparent": [
+     "CS07v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS07lx"
+    ],
+    "cockpitPlastic": [
+     "CH87"
+    ],
+    "whiteKit": [],
+    "bodyKit": [
+     "CS13b"
+    ],
+    "wheelInserts": [
+     "PA31"
+    ]
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Jaguar XJR6/9",
+   "carCode": "CA07",
+   "match": {
+    "nums": [
+     7
+    ]
+   },
+   "parts": {
+    "chassis": [],
+    "spareParts": [
+     "CS07p"
+    ],
+    "transparent": [
+     "CS07v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS07lx"
+    ],
+    "cockpitPlastic": [
+     "CH87"
+    ],
+    "whiteKit": [],
+    "bodyKit": [
+     "CS07b"
+    ],
+    "wheelInserts": [
+     "PA31"
+    ]
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Jaguar XJR10",
+   "carCode": "CA42",
+   "match": {
+    "nums": [
+     42
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS42t-60"
+    ],
+    "spareParts": [
+     "CS42p"
+    ],
+    "transparent": [
+     "CS42v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS07lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA42z"
+    ],
+    "bodyKit": [
+     "CS42b"
+    ],
+    "wheelInserts": [
+     "PA31"
+    ]
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Jaguar XJR11",
+   "carCode": "CA62",
+   "match": {
+    "nums": [
+     62
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS42t-60"
+    ],
+    "spareParts": [
+     "CS62p"
+    ],
+    "transparent": [
+     "CS42v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS07lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA62z"
+    ],
+    "bodyKit": [
+     "CA62b"
+    ],
+    "wheelInserts": [
+     "PA31"
+    ]
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Lancia LC2-84",
+   "carCode": "CA08",
+   "match": {
+    "nums": [
+     8
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS08t-60b"
+    ],
+    "spareParts": [
+     "CS08p"
+    ],
+    "transparent": [
+     "CS08v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS08il"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [],
+    "bodyKit": [],
+    "wheelInserts": [
+     "PA34"
+    ]
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Lancia LC2-85",
+   "carCode": "CA21",
+   "match": {
+    "nums": [
+     21
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS08t-60b"
+    ],
+    "spareParts": [
+     "CS21p"
+    ],
+    "transparent": [
+     "CS21v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS08il"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA21z1"
+    ],
+    "bodyKit": [],
+    "wheelInserts": [
+     "PA53"
+    ]
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Mazda 787B",
+   "carCode": "CA15",
+   "match": {
+    "nums": [
+     15
+    ]
+   },
+   "parts": {
+    "chassis": [],
+    "spareParts": [
+     "CS15pp"
+    ],
+    "transparent": [],
+    "cockpitPolycarbonate": [
+     "CS15lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [],
+    "bodyKit": [
+     "CS15b"
+    ],
+    "wheelInserts": [
+     "PA44"
+    ]
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Mazda 767B",
+   "carCode": "CA60",
+   "match": {
+    "nums": [
+     60
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS60t-60"
+    ],
+    "spareParts": [
+     "CS60p"
+    ],
+    "transparent": [
+     "CS60v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS60lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA60z"
+    ],
+    "bodyKit": [
+     "CS60b"
+    ],
+    "wheelInserts": [
+     "PA87"
+    ]
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Nissan R89C",
+   "carCode": "CA28",
+   "match": {
+    "nums": [
+     28
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS28t-60"
+    ],
+    "spareParts": [
+     "CS28p"
+    ],
+    "transparent": [
+     "CS28v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS28lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA28z"
+    ],
+    "bodyKit": [
+     "CS28b"
+    ],
+    "wheelInserts": [
+     "PA65"
+    ]
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Porsche 956C KH",
+   "carCode": "CA09",
+   "match": {
+    "nums": [
+     9
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS02t-60c"
+    ],
+    "spareParts": [
+     "CS02p3"
+    ],
+    "transparent": [
+     "CS02v1"
+    ],
+    "cockpitPolycarbonate": [
+     "CS02lx"
+    ],
+    "cockpitPlastic": [
+     "CH81b"
+    ],
+    "whiteKit": [
+     "CA09z1"
+    ],
+    "bodyKit": [
+     "CS09b1"
+    ],
+    "wheelInserts": [
+     "PA55"
+    ]
+   },
+   "cataloguePages": "66-67",
+   "note": "Chassis CS02t-60c fits from CA09e onwards"
+  },
+  {
+   "model": "Porsche 956C LH",
+   "carCode": "CA02",
+   "match": {
+    "nums": [
+     2
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS02t-60c"
+    ],
+    "spareParts": [
+     "CS02p3"
+    ],
+    "transparent": [
+     "CS02v1"
+    ],
+    "cockpitPolycarbonate": [
+     "CS02lx"
+    ],
+    "cockpitPlastic": [
+     "CH81b"
+    ],
+    "whiteKit": [
+     "CA02z1"
+    ],
+    "bodyKit": [
+     "CS02b1"
+    ],
+    "wheelInserts": [
+     "PA55"
+    ]
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Porsche 962 IMSA",
+   "carCode": "CA25",
+   "match": {
+    "nums": [
+     25
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS03t-60d"
+    ],
+    "spareParts": [
+     "CS02p3"
+    ],
+    "transparent": [
+     "CS02v1"
+    ],
+    "cockpitPolycarbonate": [
+     "CS02lx"
+    ],
+    "cockpitPlastic": [
+     "CH81b"
+    ],
+    "whiteKit": [
+     "CA25z"
+    ],
+    "bodyKit": [],
+    "wheelInserts": [
+     "PA55"
+    ]
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Porsche 962C",
+   "carCode": "CA52",
+   "match": {
+    "nums": [
+     52
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS03t-60d"
+    ],
+    "spareParts": [
+     "CS02p3"
+    ],
+    "transparent": [
+     "CS02v1"
+    ],
+    "cockpitPolycarbonate": [
+     "CS02lx"
+    ],
+    "cockpitPlastic": [
+     "CH81b"
+    ],
+    "whiteKit": [
+     "CA52z"
+    ],
+    "bodyKit": [
+     "CS52b"
+    ],
+    "wheelInserts": [
+     "PA55"
+    ]
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Porsche 962C 85",
+   "carCode": "CA34",
+   "match": {
+    "nums": [
+     34
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS03t-60d"
+    ],
+    "spareParts": [
+     "CS02p3"
+    ],
+    "transparent": [
+     "CS02v1"
+    ],
+    "cockpitPolycarbonate": [
+     "CS02lx"
+    ],
+    "cockpitPlastic": [
+     "CH81b"
+    ],
+    "whiteKit": [
+     "CA34z"
+    ],
+    "bodyKit": [
+     "CS34b"
+    ],
+    "wheelInserts": [
+     "PA55"
+    ]
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Porsche 962C KH",
+   "carCode": "CA17",
+   "match": {
+    "nums": [
+     17
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS03t-60d"
+    ],
+    "spareParts": [
+     "CS02p3"
+    ],
+    "transparent": [
+     "CS02v1"
+    ],
+    "cockpitPolycarbonate": [
+     "CS02lx"
+    ],
+    "cockpitPlastic": [
+     "CH81b"
+    ],
+    "whiteKit": [],
+    "bodyKit": [
+     "CS17b1"
+    ],
+    "wheelInserts": [
+     "PA55"
+    ]
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Porsche 962C LH",
+   "carCode": "CA03",
+   "match": {
+    "nums": [
+     3
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS03t-60d"
+    ],
+    "spareParts": [
+     "CS02p3"
+    ],
+    "transparent": [
+     "CS02v1"
+    ],
+    "cockpitPolycarbonate": [
+     "CS02lx"
+    ],
+    "cockpitPlastic": [
+     "CH81b"
+    ],
+    "whiteKit": [
+     "CA03z1"
+    ],
+    "bodyKit": [
+     "CS03b1"
+    ],
+    "wheelInserts": [
+     "PA55"
+    ]
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Sauber C9",
+   "carCode": "CA06",
+   "match": {
+    "nums": [
+     6
+    ]
+   },
+   "parts": {
+    "chassis": [],
+    "spareParts": [],
+    "transparent": [],
+    "cockpitPolycarbonate": [
+     "CS05lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [],
+    "bodyKit": [],
+    "wheelInserts": [
+     "PA30"
+    ]
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Toyota 88C",
+   "carCode": "CA19",
+   "match": {
+    "nums": [
+     19
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS19t-60c"
+    ],
+    "spareParts": [
+     "CS19p"
+    ],
+    "transparent": [
+     "CS19v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS19il"
+    ],
+    "cockpitPlastic": [
+     "CH92"
+    ],
+    "whiteKit": [
+     "CA19z"
+    ],
+    "bodyKit": [
+     "CS19b"
+    ],
+    "wheelInserts": [
+     "PA48"
+    ]
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Toyota 86C",
+   "carCode": "CA41",
+   "match": {
+    "nums": [
+     41
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS19t-60c"
+    ],
+    "spareParts": [
+     "CS41p"
+    ],
+    "transparent": [
+     "CS19v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS19il"
+    ],
+    "cockpitPlastic": [
+     "CH92"
+    ],
+    "whiteKit": [
+     "CA41z"
+    ],
+    "bodyKit": [],
+    "wheelInserts": []
+   },
+   "cataloguePages": "66-67"
+  },
+  {
+   "model": "Alfa Romeo Tipo 33/3",
+   "carCode": "CA11",
+   "match": {
+    "nums": [
+     11
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS11t-60b"
+    ],
+    "spareParts": [
+     "CS11p"
+    ],
+    "transparent": [
+     "CS11v"
+    ],
+    "cockpitPolycarbonate": [],
+    "cockpitPlastic": [
+     "CH58"
+    ],
+    "whiteKit": [
+     "CA11z1"
+    ],
+    "bodyKit": [
+     "CS11b1"
+    ],
+    "wheelInserts": [
+     "PA41"
+    ]
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Chaparral 2E",
+   "carCode": "CA16",
+   "match": {
+    "nums": [
+     16
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS16t-60"
+    ],
+    "spareParts": [
+     "CS16p3",
+     "CH71",
+     "CH71lx"
+    ],
+    "transparent": [
+     "CS16v"
+    ],
+    "cockpitPolycarbonate": [],
+    "cockpitPlastic": [
+     "CH78"
+    ],
+    "whiteKit": [
+     "CA16z1"
+    ],
+    "bodyKit": [
+     "CS16b1"
+    ],
+    "wheelInserts": [
+     "PA45"
+    ]
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Chaparral 2F",
+   "carCode": "CA46",
+   "match": {
+    "nums": [
+     46
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS46t-60"
+    ],
+    "spareParts": [
+     "CS46p",
+     "CH71",
+     "CH71lx"
+    ],
+    "transparent": [
+     "CS46v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS46lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA46z"
+    ],
+    "bodyKit": [
+     "CS46b"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Ferrari 512M",
+   "carCode": "CA51",
+   "match": {
+    "nums": [
+     51
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS51t-60"
+    ],
+    "spareParts": [
+     "CS51p"
+    ],
+    "transparent": [
+     "CS51v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS51lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA51z"
+    ],
+    "bodyKit": [
+     "CS51b"
+    ],
+    "wheelInserts": [
+     "PA83"
+    ]
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Ford GT40",
+   "carCode": "CA18",
+   "match": {
+    "nums": [
+     18
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS18t-60b"
+    ],
+    "spareParts": [
+     "CS18p"
+    ],
+    "transparent": [
+     "CS18v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS18lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA18z1"
+    ],
+    "bodyKit": [
+     "CS18b"
+    ],
+    "wheelInserts": [
+     "PA46"
+    ]
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Ford MKII",
+   "carCode": "CA20",
+   "match": {
+    "nums": [
+     20
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS18t-60b"
+    ],
+    "spareParts": [
+     "CS20p"
+    ],
+    "transparent": [
+     "CS20v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS18lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA20z1"
+    ],
+    "bodyKit": [
+     "CS20b"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Matra MS 670 B (1973)",
+   "carCode": "CA37",
+   "match": {
+    "nums": [
+     37
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS27t-60b"
+    ],
+    "spareParts": [
+     "CS37p"
+    ],
+    "transparent": [
+     "CS37v"
+    ],
+    "cockpitPolycarbonate": [],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA37z"
+    ],
+    "bodyKit": [
+     "CS37b"
+    ],
+    "wheelInserts": [
+     "PA64"
+    ]
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Matra MS 670 B (1974)",
+   "carCode": "CA27",
+   "match": {
+    "nums": [
+     27
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS27t-60b"
+    ],
+    "spareParts": [
+     "CS27p"
+    ],
+    "transparent": [
+     "CS27v"
+    ],
+    "cockpitPolycarbonate": [],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA27z"
+    ],
+    "bodyKit": [
+     "CS27b"
+    ],
+    "wheelInserts": [
+     "PA64"
+    ]
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Matra MS 670 B short tail",
+   "carCode": "CA57",
+   "match": {
+    "nums": [
+     57
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS57t-60"
+    ],
+    "spareParts": [
+     "CS57p"
+    ],
+    "transparent": [
+     "CS57v"
+    ],
+    "cockpitPolycarbonate": [],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA57z"
+    ],
+    "bodyKit": [
+     "CS57b"
+    ],
+    "wheelInserts": [
+     "PA64"
+    ]
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Matra MS 670 B long tail",
+   "carCode": "CA67",
+   "match": {
+    "nums": [
+     67
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS57t-60"
+    ],
+    "spareParts": [
+     "CS67p"
+    ],
+    "transparent": [
+     "CS57v"
+    ],
+    "cockpitPolycarbonate": [],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA67z"
+    ],
+    "bodyKit": [
+     "CA67b"
+    ],
+    "wheelInserts": [
+     "PA64"
+    ]
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "McLaren M8D",
+   "carCode": "CA26",
+   "match": {
+    "nums": [
+     26
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS26t-60"
+    ],
+    "spareParts": [
+     "CS26p"
+    ],
+    "transparent": [
+     "CS26v"
+    ],
+    "cockpitPolycarbonate": [],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA26z"
+    ],
+    "bodyKit": [
+     "CS26b"
+    ],
+    "wheelInserts": [
+     "PA63p"
+    ]
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "McLaren F1 GTR",
+   "carCode": "CA10",
+   "match": {
+    "nums": [
+     10
+    ]
+   },
+   "parts": {
+    "chassis": [],
+    "spareParts": [],
+    "transparent": [],
+    "cockpitPolycarbonate": [
+     "CS10il"
+    ],
+    "cockpitPlastic": [
+     "CH86"
+    ],
+    "whiteKit": [],
+    "bodyKit": [],
+    "wheelInserts": []
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Nissan R390 GT1",
+   "carCode": "CA04/05",
+   "match": {
+    "nums": [
+     4,
+     5
+    ]
+   },
+   "parts": {
+    "chassis": [],
+    "spareParts": [
+     "CS04p"
+    ],
+    "transparent": [
+     "CS04v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS04lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [],
+    "bodyKit": [
+     "CS14b"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Nissan R390 GT1 Long Tail",
+   "carCode": "CA14",
+   "match": {
+    "nums": [
+     14
+    ]
+   },
+   "parts": {
+    "chassis": [],
+    "spareParts": [
+     "CS04p"
+    ],
+    "transparent": [
+     "CS04v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS04lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [],
+    "bodyKit": [
+     "CS14b"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Porsche 911 GT1 EVO98",
+   "carCode": "CA23",
+   "match": {
+    "nums": [
+     23
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS23t-60"
+    ],
+    "spareParts": [],
+    "transparent": [],
+    "cockpitPolycarbonate": [
+     "CS23lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [],
+    "bodyKit": [],
+    "wheelInserts": [
+     "PA60"
+    ]
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Acura ARX-05",
+   "carCode": "CA56",
+   "match": {
+    "nums": [
+     56
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS55t-60"
+    ],
+    "spareParts": [
+     "CS56p",
+     "CS56p-soft"
+    ],
+    "transparent": [
+     "CS56v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS55lx",
+     "CS55plx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CS56z"
+    ],
+    "bodyKit": [
+     "CS56b"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Audi R18 e-tron quattro",
+   "carCode": "CA29",
+   "match": {
+    "nums": [
+     29
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS24t-60c"
+    ],
+    "spareParts": [
+     "CS29p"
+    ],
+    "transparent": [
+     "CS29v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS24lx"
+    ],
+    "cockpitPlastic": [
+     "CH91"
+    ],
+    "whiteKit": [],
+    "bodyKit": [
+     "CS29b"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Audi R18 TDI",
+   "carCode": "CA24",
+   "match": {
+    "nums": [
+     24
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS24t2-60c",
+     "CS24t2-60-3D"
+    ],
+    "spareParts": [
+     "CS24p"
+    ],
+    "transparent": [
+     "CS24v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS24lx"
+    ],
+    "cockpitPlastic": [
+     "CH91"
+    ],
+    "whiteKit": [],
+    "bodyKit": [
+     "CS24b1",
+     "CS24b2"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Audi R18 Ultra",
+   "carCode": "CA38",
+   "match": {
+    "nums": [
+     38
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS24t-60c"
+    ],
+    "spareParts": [
+     "CS24p",
+     "CS29p"
+    ],
+    "transparent": [
+     "CS29v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS24lx"
+    ],
+    "cockpitPlastic": [
+     "CH91"
+    ],
+    "whiteKit": [],
+    "bodyKit": [],
+    "wheelInserts": []
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Audi R8 LMP 2000",
+   "carCode": "CA33",
+   "match": {
+    "nums": [
+     33
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS33t-60b"
+    ],
+    "spareParts": [
+     "CS33p"
+    ],
+    "transparent": [
+     "CS33v"
+    ],
+    "cockpitPolycarbonate": [],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CS33z1"
+    ],
+    "bodyKit": [
+     "CS33b"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Audi R8C",
+   "carCode": "CA01",
+   "match": {
+    "nums": [
+     1
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS01t-2"
+    ],
+    "spareParts": [
+     "CS01p"
+    ],
+    "transparent": [
+     "CS01v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS12il"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [],
+    "bodyKit": [],
+    "wheelInserts": []
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Audi R8C Reloaded",
+   "carCode": "CA12",
+   "match": {
+    "nums": [
+     12
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS12t-60"
+    ],
+    "spareParts": [
+     "CS12p"
+    ],
+    "transparent": [
+     "CS12v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS12il"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [],
+    "bodyKit": [],
+    "wheelInserts": []
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Lola Aston Martin DBR1-2",
+   "carCode": "CA31",
+   "match": {
+    "nums": [
+     31
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS31t-60c",
+     "CS31t2-60-3D"
+    ],
+    "spareParts": [
+     "CS31p"
+    ],
+    "transparent": [
+     "CS31v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS22lx"
+    ],
+    "cockpitPlastic": [
+     "CH93"
+    ],
+    "whiteKit": [
+     "CA31z1",
+     "CA31z2"
+    ],
+    "bodyKit": [
+     "CS31b1",
+     "CS31b2"
+    ],
+    "wheelInserts": [
+     "PA60"
+    ]
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Lola B09/60, B10/60, B11/80, B12/69 EV",
+   "carCode": "CA22",
+   "match": {
+    "nums": [
+     22
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS22t-60c",
+     "CS22t1-60-3D",
+     "CS22t2-60-3D"
+    ],
+    "spareParts": [
+     "CS22p"
+    ],
+    "transparent": [
+     "CS22v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS22lx"
+    ],
+    "cockpitPlastic": [
+     "CH93"
+    ],
+    "whiteKit": [],
+    "bodyKit": [
+     "CS22b1",
+     "CS22b2"
+    ],
+    "wheelInserts": [
+     "PA60"
+    ]
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Lola B12/80",
+   "carCode": "CA39",
+   "match": {
+    "nums": [
+     39
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS22t-60c"
+    ],
+    "spareParts": [
+     "CS22p"
+    ],
+    "transparent": [
+     "CS39v",
+     "CS22v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS22lx"
+    ],
+    "cockpitPlastic": [
+     "CH93"
+    ],
+    "whiteKit": [
+     "CA39z",
+     "CA39z1"
+    ],
+    "bodyKit": [
+     "CS39b1",
+     "CS39b2"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Oreca 07",
+   "carCode": "CA55",
+   "match": {
+    "nums": [
+     55
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS55t-60",
+     "CS55t2-60-3D"
+    ],
+    "spareParts": [
+     "CS55p",
+     "CS55p-soft"
+    ],
+    "transparent": [
+     "CS55v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS55lx",
+     "CS55plx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CS55z"
+    ],
+    "bodyKit": [
+     "CS55b"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Audi R8 GT3",
+   "carCode": "CA58",
+   "match": {
+    "nums": [
+     58
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS58t-60"
+    ],
+    "spareParts": [
+     "CS58p"
+    ],
+    "transparent": [
+     "CS58v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS58lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CS58z"
+    ],
+    "bodyKit": [
+     "CS58b"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Maserati GT3",
+   "carCode": "CA43",
+   "match": {
+    "nums": [
+     43
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS43t-60"
+    ],
+    "spareParts": [
+     "CS43p"
+    ],
+    "transparent": [
+     "CS43v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS43lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA43z"
+    ],
+    "bodyKit": [
+     "CS43b"
+    ],
+    "wheelInserts": [
+     "PA79"
+    ]
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Maserati GT4",
+   "carCode": "CA48",
+   "match": {
+    "nums": [
+     48
+    ]
+   },
+   "parts": {
+    "chassis": [
+     "CS48t"
+    ],
+    "spareParts": [
+     "CS43p"
+    ],
+    "transparent": [
+     "CS43v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS43lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [],
+    "bodyKit": [
+     "CS48b"
+    ],
+    "wheelInserts": []
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Nissan GT-R NISMO GT3",
+   "carCode": "CA49a-b",
+   "match": {
+    "nums": [
+     49
+    ],
+    "variantFrom": "a",
+    "variantTo": "b"
+   },
+   "parts": {
+    "chassis": [
+     "CS49t-60"
+    ],
+    "spareParts": [
+     "CS49p"
+    ],
+    "transparent": [
+     "CS49v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS49lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA49z"
+    ],
+    "bodyKit": [],
+    "wheelInserts": [
+     "PA82"
+    ]
+   },
+   "cataloguePages": "68-69"
+  },
+  {
+   "model": "Nissan GT-R NISMO GT3",
+   "carCode": "CA49d",
+   "match": {
+    "nums": [
+     49
+    ],
+    "variantFrom": "d"
+   },
+   "parts": {
+    "chassis": [
+     "CS49t-60b"
+    ],
+    "spareParts": [
+     "CS49p"
+    ],
+    "transparent": [
+     "CS49v"
+    ],
+    "cockpitPolycarbonate": [
+     "CS49lx"
+    ],
+    "cockpitPlastic": [],
+    "whiteKit": [
+     "CA49z1"
+    ],
+    "bodyKit": [
+     "CS49b"
+    ],
+    "wheelInserts": [
+     "PA82"
+    ]
+   },
+   "cataloguePages": "68-69"
+  }
+ ]
+}

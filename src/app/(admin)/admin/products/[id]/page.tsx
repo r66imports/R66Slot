@@ -5,6 +5,7 @@ import { useAnchoredMenu } from '@/hooks/use-anchored-menu'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { MediaLibraryPicker } from '@/components/page-editor/media-library-picker'
+import SlotItMatchingParts from '@/components/slotit/SlotItMatchingParts'
 
 const BASE_CAR_BRANDS = ['Datsun 510', 'Ford Escort MK I', 'Ford Escort MK II', 'BMW M3 E30', 'Porsche 911', 'Ferrari 308', 'Lancia Delta', 'Audi Quattro']
 const fmtRand = (n: number) => Number(n || 0).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
@@ -1663,6 +1664,9 @@ export default function EditProductPage({
                 )}
               </div>}
             </div>
+
+            {/* Slot.it matching parts — renders nothing unless the Slot.it parts catalogue covers this SKU */}
+            <SlotItMatchingParts sku={sku} brand={brand} mode="admin" />
 
             {/* Shipping */}
             <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
