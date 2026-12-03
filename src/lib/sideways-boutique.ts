@@ -35,6 +35,8 @@ export interface ScannedItem {
   url: string
   /** Supplier's category path, leaf last, e.g. ["Sideways Racer", "Pièces", "Pneus"]. */
   supplierPath: string[]
+  /** The same path as the supplier wrote it (French), on classified rows. */
+  supplierPathFr?: string[]
   /** Our Item Category, when one could be decided. */
   category: string
   /** Why a human needs to look. Empty when the row is clean. */
@@ -394,7 +396,14 @@ export async function scanCatalogue(opts: {
  * before "carrosserie"). Each rule lists acceptable names in preference order;
  * the first that exists in the live Item Categories list wins.
  */
-const RULES: { re: RegExp; cats: string[] }[] = [
+const RULES: { re: RegExp; cats: string[]; titleOnly?: boolean }[] = [
+  // Their "Cable" category also holds chassis, axles and screws — so cable is read off the title only.
+  { re: /câble|\bcable\b/i, cats: ['Cables'], titleOnly: true },
+  { re: /toutes les|\ball (gt3|group|grand)/i, cats: ['Livery Cars', 'Slotcar'] },
+  { re: /entretien|maintenance|huile|graisse|lubri|\boil\b|grease|fluid|nettoyant|cleaning/i, cats: ['Oil & Lubricants', 'Lubricants', 'Grease'] },
+  { re: /enjoliveur|wheel inserts?|rims? inserts?|\binserts?\b/i, cats: ['Wheels'] },
+  { re: /tournevis|screwdriver|pied à coulisse|caliper/i, cats: ['Tools'] },
+  { re: /boîte|boite|car box|rangement|storage|plan de travail|workbench|balance de précision|precision scale/i, cats: ['Accessories'] },
   { re: /support[s]? moteur|motor (mount|support)|motor pod/i, cats: ['Motor Mounts', 'Motor Supports'] },
   { re: /kit blanc|wh?i?te (body )?kit|blanc à peindre/i, cats: ['White Kits', 'White Kit', 'Body Kits'] },
   { re: /pneu|tyre|tire|gomme|pro ?speed|new grip|\bshore\b|\b\d{2}(\.\d)?x\d{1,2}(\.\d)?\b/i, cats: ['Tyres'] },
@@ -404,7 +413,8 @@ const RULES: { re: RegExp; cats: string[] }[] = [
   { re: /palier|bushing|bague/i, cats: ['Bushings', 'Bushing', 'Bearings'] },
   { re: /couronne|crown|spur|\bgears?\b|engrenage/i, cats: ['Gears', 'Gear'] },
   { re: /pignon|pinion/i, cats: ['Pinions'] },
-  { re: /moteur|motor|\brpm\b|tr\/min/i, cats: ['Motors'] },
+  // \bmotors?\b — "Motorsport" in a car title is not a motor (SW88).
+  { re: /moteur|\bmotors?\b|\brpm\b|tr\/min/i, cats: ['Motors'] },
   { re: /tresse|braid/i, cats: ['Braid'] },
   { re: /guide/i, cats: ['Guides'] },
   { re: /\bvis\b|écrou|ecrou|screw|\bnuts?\b/i, cats: ['Nuts & Screws', 'Screws'] },
@@ -416,11 +426,12 @@ const RULES: { re: RegExp; cats: string[] }[] = [
   { re: /transparent|vitrage|vitres|clear|lexan|phares|lights?\b|windows?\b/i, cats: ['Clear Parts'] },
   { re: /aileron|spoiler|\bwings?\b|a[eu]ro ?foil/i, cats: ['Wings'] },
   { re: /décal|decal|autocollant|sticker/i, cats: ['Decals'] },
-  { re: /huile|graisse|lubri|\boil\b|grease/i, cats: ['Oil & Lubricants', 'Lubricants', 'Grease'] },
   { re: /colle|glue/i, cats: ['Glues'] },
   { re: /outil|tool|clé|wrench|pince|set ?up plate|setup board|marbre/i, cats: ['Tools'] },
   { re: /pièces? détaillées|detailed parts|plastic parts|pièces plastique|small parts|mirrors?/i, cats: ['Body Parts'] },
   { re: /carrosserie|\bbody\b|bodies|caisse|coque/i, cats: ['Bodies', 'Body', 'Body Parts'] },
+  // Title only: the translated path says "Parts" on every spare.
+  { re: /\bparts\b|plastic part|rétro|retro|essuie|échappement|echappement/i, cats: ['Body Parts'], titleOnly: true },
   { re: /figurine|\bfigures?\b|grid girl/i, cats: ['Figurine'] },
   { re: /œillet|oeillet|eyelets?|eylets?/i, cats: ['Eyelets'] },
   { re: /diorama|décor/i, cats: ['Diorama'] },
@@ -438,25 +449,102 @@ export interface MapResult {
   suggested?: string
 }
 
+/**
+ * Slotcar Boutique's category names are French. Every one seen in the 2 Dec 2026
+ * scan is here; longer phrases first so "Kit Carrosserie" is not read as
+ * "Kit" + "Body". A word not listed stays as it is — add it here when a new
+ * category turns up (see the sideways-french-categories skill).
+ */
+const FR_EN: [RegExp, string][] = [
+  [/toutes les groupes? 5/gi, 'All Group 5'],
+  [/toutes les/gi, 'All'],
+  [/pièces part 2/gi, 'Parts (2)'],
+  [/kit carrosserie/gi, 'Body Kit'],
+  [/kit blanc/gi, 'White Kit'],
+  [/carrosserie/gi, 'Body'],
+  [/voiture (gt3|grand-am)/gi, '$1 Cars'],
+  [/boite pour voiture|boîte pour voiture/gi, 'Car Boxes'],
+  [/voitures?/gi, 'Cars'],
+  [/groupe 5/gi, 'Group 5'],
+  [/balance de précision/gi, 'Precision Scales'],
+  [/marbre aluminium/gi, 'Aluminium Setup Board'],
+  [/pied à coulisse/gi, 'Calipers'],
+  [/plan de travail/gi, 'Workbench'],
+  [/rangement/gi, 'Storage'],
+  [/tournevis/gi, 'Screwdrivers'],
+  [/accessoires?/gi, 'Accessories'],
+  [/décoration/gi, 'Decoration'],
+  [/décalques?/gi, 'Decals'],
+  // Not "Light-up Signs": "Light" would send the neon signs to Clear Parts.
+  [/enseigne lumineuse/gi, 'Neon Signs'],
+  [/pompe à essence/gi, 'Fuel Pumps'],
+  [/produits?/gi, 'Products'],
+  [/entretien/gi, 'Maintenance'],
+  [/divers/gi, 'Miscellaneous'],
+  [/pièces/gi, 'Parts'],
+  [/aimants?/gi, 'Magnets'],
+  [/\baxes?\b/gi, 'Axles'],
+  [/câbles?|\bcable\b/gi, 'Cable'],
+  [/couronnes?/gi, 'Crown Gears'],
+  [/enjoliveurs?/gi, 'Wheel Inserts'],
+  [/\bguides?\b/gi, 'Guides'],
+  [/aluminium jante air system/gi, 'Aluminium Rims (Air System)'],
+  [/aluminium jante pleine/gi, 'Aluminium Rims (Solid)'],
+  [/magnesium jante air system/gi, 'Magnesium Rims (Air System)'],
+  [/magnesium jante pleine/gi, 'Magnesium Rims (Solid)'],
+  [/plastique jante/gi, 'Plastic Rims'],
+  [/jantes?/gi, 'Rims'],
+  [/lumières?/gi, 'Lights'],
+  [/set of wheel\b/gi, 'Wheel Sets'],
+  [/support moteur/gi, 'Motor Mounts'],
+  [/moteurs?/gi, 'Motors'],
+  [/paliers?/gi, 'Bushings'],
+  [/pignons?/gi, 'Pinions'],
+  [/pneu arrière \(rear\)/gi, 'Rear Tyres'],
+  [/pneu avant \(front\)/gi, 'Front Tyres'],
+  [/pneus?/gi, 'Tyres'],
+  [/gamme/gi, 'Range'],
+  [/réparation/gi, 'Repair Parts'],
+  [/\bstoppers?\b/gi, 'Stoppers'],
+  [/tresses?/gi, 'Braid'],
+  [/œillets?|oeillets?/gi, 'Eyelets'],
+  [/\bvis\b/gi, 'Screws'],
+]
+
+export function translateCategory(fr: string): string {
+  let s = fr
+  for (const [re, en] of FR_EN) s = s.replace(re, en)
+  // "SIDEWAYS - RACER" / "Sideways Parts" → drop the brand echo, keep the meaning.
+  s = s.replace(/^\s*sideways\s*-?\s*/i, '').trim()
+  return s || fr.trim()
+}
+
 export function mapCategory(
-  item: { supplierPath: string[]; description: string; sku: string },
+  item: { supplierPath: string[]; supplierPathFr?: string[]; description: string; sku: string },
   liveCategories: string[],
   overrides: Record<string, string> = {},
   inventoryCategory?: string
 ): MapResult {
   const live = new Map(liveCategories.map((c) => [c.toLowerCase(), c]))
   const pick = (cats: string[]) => cats.map((c) => live.get(c.toLowerCase())).find(Boolean)
+  const fr = item.supplierPathFr || item.supplierPath
 
   // 1. A mapping the admin chose for this supplier category beats every rule.
+  //    Keyed on the English name; a mapping saved against the French name still counts.
   for (let i = item.supplierPath.length - 1; i >= 0; i--) {
-    const o = overrides[item.supplierPath[i]]
+    const o = overrides[item.supplierPath[i]] || overrides[fr[i]]
     if (o) return live.has(o.toLowerCase()) ? { category: live.get(o.toLowerCase())!, flag: '' } : { category: '', flag: 'missing-category', suggested: o }
   }
 
-  // 2. Supplier category, leaf first, then the product title.
-  const sources = [...item.supplierPath.slice(1).reverse(), item.description]
-  for (const text of sources) {
+  // 2. Supplier category (French and English together), leaf first, then the product title.
+  const levels = item.supplierPath.map((en, i) => `${en} | ${fr[i] || ''}`)
+  const sources: { text: string; title: boolean }[] = [
+    ...levels.slice(1).reverse().map((text) => ({ text, title: false })),
+    { text: item.description, title: true },
+  ]
+  for (const { text, title } of sources) {
     for (const rule of RULES) {
+      if (rule.titleOnly && !title) continue
       if (!rule.re.test(text)) continue
       const hit = pick(rule.cats)
       return hit ? { category: hit, flag: '' } : { category: '', flag: 'missing-category', suggested: rule.cats[0] }
@@ -481,7 +569,9 @@ export function classify(
   overrides: Record<string, string>,
   inventoryCats: Record<string, string>
 ): ScannedItem[] {
-  return items.map((it) => {
+  return items.map((raw) => {
+    // raw.supplierPath is the supplier's French; the classified row shows English.
+    const it = { ...raw, supplierPathFr: raw.supplierPath, supplierPath: raw.supplierPath.map(translateCategory) }
     if (!it.sku) return { ...it, category: '', flag: 'no-sku' as const }
     const m = mapCategory(it, liveCategories, overrides, inventoryCats[it.sku])
     if (!m.flag && !(it.wholesalePrice > 0)) return { ...it, ...m, flag: 'no-price' as const }
