@@ -398,7 +398,8 @@ export async function scanCatalogue(opts: {
  */
 const RULES: { re: RegExp; cats: string[]; titleOnly?: boolean }[] = [
   // Their "Cable" category also holds chassis, axles and screws — so cable is read off the title only.
-  { re: /câble|\bcable\b/i, cats: ['Cables'], titleOnly: true },
+  // Cables are Electrical (user, 2 Dec 2026).
+  { re: /câble|\bcable\b|wire|électrique|electrical/i, cats: ['Electrical'], titleOnly: true },
   { re: /toutes les|\ball (gt3|group|grand)/i, cats: ['Livery Cars', 'Slotcar'] },
   { re: /entretien|maintenance|huile|graisse|lubri|\boil\b|grease|fluid|nettoyant|cleaning/i, cats: ['Oil & Lubricants', 'Lubricants', 'Grease'] },
   { re: /enjoliveur|wheel inserts?|rims? inserts?|\binserts?\b/i, cats: ['Wheels'] },
