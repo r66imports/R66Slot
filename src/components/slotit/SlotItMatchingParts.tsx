@@ -160,23 +160,45 @@ export default function SlotItMatchingParts({
           <span className="block mt-1 text-amber-700">{data.cars.map((c) => c.note).filter(Boolean).join(' · ')}</span>
         )}
       </p>
+      {/* The catalogue table's groups (chassis, body kit, cockpit…) usually hold one
+          part each, so they share one grid with the group as a label on each card
+          instead of a heading per card. The diagram's extra parts keep their own grid. */}
       <div className="space-y-5">
-        {data.groups.map((g) => (
-          <div key={g.key}>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-2">{g.label}</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              {g.items.map((it) => (
-                <PartCard key={it.sku} it={it} admin={admin} href={it.productId ? productHref(it.productId) : null} />
+        {(() => {
+          const table = data.groups.filter((g) => g.key !== 'diagram')
+          const diagramGroups = data.groups.filter((g) => g.key === 'diagram')
+          return (
+            <>
+              {table.length > 0 && (
+                <div>
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-2">From the Slot.it parts catalogue</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {table.flatMap((g) => g.items.map((it) => (
+                      <PartCard key={`${g.key}-${it.sku}`} it={it} admin={admin} group={g.label}
+                        href={it.productId ? productHref(it.productId) : null} />
+                    )))}
+                  </div>
+                </div>
+              )}
+              {diagramGroups.map((g) => (
+                <div key={g.key}>
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-2">{g.label}</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {g.items.map((it) => (
+                      <PartCard key={it.sku} it={it} admin={admin} href={it.productId ? productHref(it.productId) : null} />
+                    ))}
+                  </div>
+                </div>
               ))}
-            </div>
-          </div>
-        ))}
+            </>
+          )
+        })()}
       </div>
     </>
   ))
 }
 
-function PartCard({ it, admin, href }: { it: PartItem; admin: boolean; href: string | null }) {
+function PartCard({ it, admin, href, group }: { it: PartItem; admin: boolean; href: string | null; group?: string }) {
   const body = (
     <div className="flex gap-3 items-center rounded-lg border border-gray-200 p-2 h-full hover:border-red-500 transition-colors bg-white">
       <div className="w-12 h-12 flex-shrink-0 rounded bg-gray-50 flex items-center justify-center overflow-hidden">
@@ -186,6 +208,7 @@ function PartCard({ it, admin, href }: { it: PartItem; admin: boolean; href: str
           : <span className="text-gray-300 text-lg">⚙</span>}
       </div>
       <div className="min-w-0 flex-1">
+        {group && <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 leading-tight">{group}</p>}
         <p className="font-mono text-xs font-semibold text-gray-800">{it.sku}</p>
         {it.title && <p className="text-xs text-gray-600 truncate" title={it.title}>{it.title}</p>}
         <p className="text-xs mt-0.5">
