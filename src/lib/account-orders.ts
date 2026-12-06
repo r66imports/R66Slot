@@ -1,0 +1,133 @@
+import { blobRead } from '@/lib/blob-storage'
+
+export interface AccountItem {
+  sku: string
+  description: string
+  qty: number
+  price: number
+}
+
+export interface AccountEntry {
+  id: string
+  ref: string
+  type: 'order' | 'preorder' | 'booking' | 'quote' | 'salesorder' | 'invoice'
+  date: string
+  status: string
+  total: number
+  amountPaid?: number
+  creditApplied?: number
+  discountPct?: number
+  shippingCost?: number
+  /** Quotes / Sales Orders flagged Pre Order Deposit — a deposit is required before ordering. */
+  preOrderDeposit?: boolean
+  /** Deposit required on a Pre Order Deposit document, from its CURRENT total (as the document PDF shows it). */
+  depositRequired?: number
+  items: AccountItem[]
+}
+
+/**
+ * A client's full history (shop orders, pre-orders, bookings, quotes, SOs, invoices), newest first.
+ * Shared by /api/account/orders and the emailed statement so both always show the same records.
+ */
+export async function buildAccountEntries(customerId: string | undefined, email: string): Promise<AccountEntry[]> {
+  const customerEmail = email.toLowerCase()
+  const decoded = { id: customerId }
+  const [preorders, checkoutOrders, backorders, documents] = await Promise.all([
+    blobRead<any[]>('data/preorder-list.json', []),
+    blobRead<any[]>('data/checkout-orders.json', []),
+    blobRead<any[]>('data/backorders.json', []),
+    blobRead<any[]>('data/order-documents.json', []),
+  ])
+
+  // Blank id / email never match — otherwise a token missing one would match every record missing it.
+  const matchesCustomer = (o: any) =>
+    (!!decoded.id && o.customerId === decoded.id) ||
+    (!!customerEmail && (
+      o.email?.toLowerCase() === customerEmail ||
+      o.customerEmail?.toLowerCase() === customerEmail ||
+      o.clientEmail?.toLowerCase() === customerEmail ||
+      o.customer?.email?.toLowerCase() === customerEmail))
+
+  const entries: any[] = [
+    // Checkout orders
+    ...checkoutOrders.filter(matchesCustomer).map((o: any) => ({
+      id: o.id,
+      ref: o.orderNumber || o.id?.slice(-8).toUpperCase(),
+      type: 'order',
+      date: o.createdAt || new Date().toISOString(),
+      status: o.status || 'pending',
+      total: Number(o.total || o.subtotal || 0),
+      items: (o.items || []).map((i: any) => ({
+        sku: i.sku || '',
+        description: i.title || i.description || '',
+        qty: i.quantity || 1,
+        price: Number(i.price || 0),
+      })),
+    })),
+
+    // Old preorder-list
+    ...preorders.filter(matchesCustomer).map((o: any) => ({
+      id: o.id,
+      ref: o.orderNumber || o.id?.slice(-8).toUpperCase(),
+      type: 'preorder',
+      date: o.createdAt || new Date().toISOString(),
+      status: o.status || 'pending',
+      total: Number(o.totalAmount || o.total || (parseFloat(o.price || '0') * (o.quantity || 1))),
+      items: [{
+        sku: o.sku || '',
+        description: o.itemDescription || o.description || '',
+        qty: o.quantity || 1,
+        price: Number(o.price || 0),
+      }],
+    })),
+
+    // Book-now backorders
+    ...backorders.filter((b: any) => b.source === 'book-now' && matchesCustomer(b)).map((b: any) => ({
+      id: b.id,
+      ref: b.id?.slice(-8).toUpperCase(),
+      type: 'booking',
+      date: b.createdAt || new Date().toISOString(),
+      status: b.status || 'pending',
+      total: Number(b.price || 0) * Number(b.qty || 1),
+      items: [{
+        sku: b.sku || '',
+        description: b.description || '',
+        qty: b.qty || 1,
+        price: Number(b.price || 0),
+      }],
+    })),
+
+    // Admin documents (quotes, sales orders, invoices)
+    ...documents.filter(matchesCustomer).map((d: any) => {
+      const sub = (d.lineItems || []).reduce((s: number, i: any) => s + (Number(i.unitPrice || i.price || 0) * Number(i.qty || 1)), 0)
+      const disc = d.discountPct ? sub * (d.discountPct / 100) : 0
+      const ship = Number(d.shippingCost || 0)
+      const total = sub - disc + ship
+      return {
+        id: d.id,
+        ref: d.docNumber || d.id?.slice(-8).toUpperCase(),
+        type: d.type, // 'quote' | 'salesorder' | 'invoice'
+        date: d.createdAt || new Date().toISOString(),
+        status: d.status || 'draft',
+        amountPaid: Number(d.amountPaid || 0),
+        creditApplied: Number(d.creditApplied || 0),
+        total,
+        discountPct: Number(d.discountPct || 0),
+        shippingCost: Number(d.shippingCost || 0),
+        preOrderDeposit: !!d.preOrderDeposit,
+        depositRequired: !d.preOrderDeposit ? 0
+          : Number(d.depositPct || 0) > 0 ? Math.round(total * Number(d.depositPct) / 100 * 100) / 100
+          : Number(d.depositPaid || 0),
+        items: (d.lineItems || []).map((i: any) => ({
+          sku: i.sku || '',
+          description: i.description || '',
+          qty: Number(i.qty || 1),
+          price: Number(i.unitPrice || i.price || 0),
+        })),
+      }
+    }),
+  ]
+
+  entries.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+  return entries
+}

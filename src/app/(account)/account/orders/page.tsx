@@ -4,25 +4,11 @@ import { useEffect, useState, useMemo } from 'react'
 import Link from 'next/link'
 import DocumentViewer from '@/components/account/DocumentViewer'
 
-interface Item {
-  sku: string
-  description: string
-  qty: number
-  price: number
-}
+import type { AccountEntry, AccountItem } from '@/lib/account-orders'
+import { buildStatementHtml, fmtAmount, getOutstanding } from '@/lib/account-documents'
 
-interface Entry {
-  id: string
-  ref: string
-  type: 'order' | 'preorder' | 'booking' | 'quote' | 'salesorder' | 'invoice'
-  date: string
-  status: string
-  total: number
-  amountPaid?: number
-  discountPct?: number
-  shippingCost?: number
-  items: Item[]
-}
+type Item = AccountItem
+type Entry = AccountEntry
 
 const TYPE_META: Record<string, { label: string; color: string; bg: string; icon: string }> = {
   order:      { label: 'Shop Order',   color: 'text-green-700',  bg: 'bg-green-100',  icon: '🛒' },
@@ -63,21 +49,15 @@ const VIEWABLE = new Set(['quote', 'salesorder', 'invoice'])
 
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
 
-function fmt(n: number) {
-  return 'R' + n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
-}
-
-function getOutstanding(entry: Entry): number {
-  if (entry.type !== 'invoice') return 0
-  const paid = entry.amountPaid ?? 0
-  return Math.max(0, entry.total - paid)
-}
+const fmt = fmtAmount
 
 export default function OrdersPage() {
   const [entries, setEntries] = useState<Entry[]>([])
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState('all')
   const [viewingId, setViewingId] = useState<string | null>(null)
+  const [emailing, setEmailing] = useState(false)
+  const [emailNote, setEmailNote] = useState<{ ok: boolean; text: string } | null>(null)
 
   useEffect(() => {
     fetch('/api/account/orders')
@@ -153,61 +133,31 @@ export default function OrdersPage() {
   }, [entries])
 
   function downloadStatement() {
-    const invoices = entries.filter(e => e.type === 'invoice')
-    const totalOutstanding = stats.totalOutstanding
-    const totalCredit = stats.totalCredit
-
-    const rowsHtml = invoices.map(e => {
-      const outstanding = getOutstanding(e)
-      const paid = e.amountPaid ?? 0
-      const statusCls = outstanding > 0
-        ? 'color:#b91c1c;font-weight:700'
-        : 'color:#15803d;font-weight:700'
-      const statusLabel = outstanding > 0 ? `Due: R ${outstanding.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')}` : 'Paid'
-      return `<tr>
-        <td style="padding:8px 12px;font-size:12px;">${new Date(e.date).toLocaleDateString('en-ZA', { day:'2-digit', month:'short', year:'numeric' })}</td>
-        <td style="padding:8px 12px;font-size:12px;font-weight:600;">#${e.ref}</td>
-        <td style="padding:8px 12px;font-size:12px;">${e.status.charAt(0).toUpperCase() + e.status.slice(1)}</td>
-        <td style="padding:8px 12px;text-align:right;font-size:12px;">R ${e.total.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')}</td>
-        <td style="padding:8px 12px;text-align:right;font-size:12px;">R ${paid.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')}</td>
-        <td style="padding:8px 12px;text-align:right;font-size:12px;${statusCls}">${statusLabel}</td>
-      </tr>`
-    }).join('')
-
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Account Statement</title>
-    <style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,sans-serif;padding:20mm}
-    h1{font-size:24px;font-weight:800;margin-bottom:4px}
-    .sub{font-size:13px;color:#6b7280;margin-bottom:28px}
-    table{width:100%;border-collapse:collapse;margin-top:20px}
-    thead tr{border-bottom:2px solid #111}
-    th{padding:8px 12px;text-align:left;font-size:11px;font-weight:700;text-transform:uppercase;color:#6b7280}
-    th.r{text-align:right}
-    tbody tr{border-bottom:1px solid #f3f4f6}
-    tbody tr:nth-child(even){background:#f9fafb}
-    .summary{margin-top:24px;text-align:right}
-    .summary p{font-size:13px;margin-bottom:4px}
-    .due{font-size:16px;font-weight:800;color:#b91c1c}
-    .credit{font-size:16px;font-weight:800;color:#15803d}
-    @page{size:A4;margin:0}</style>
-    </head><body>
-    <h1>Account Statement</h1>
-    <p class="sub">Generated ${new Date().toLocaleDateString('en-ZA', { day: '2-digit', month: 'long', year: 'numeric' })}</p>
-    <table>
-      <thead><tr>
-        <th>Date</th><th>Invoice #</th><th>Status</th>
-        <th class="r">Total</th><th class="r">Paid</th><th class="r">Balance</th>
-      </tr></thead>
-      <tbody>${rowsHtml}</tbody>
-    </table>
-    <div class="summary">
-      ${totalOutstanding > 0 ? `<p class="due">Amount Due: R ${totalOutstanding.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')}</p>` : ''}
-      ${totalCredit > 0 ? `<p class="credit">Credit: R ${totalCredit.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')}</p>` : ''}
-      ${totalOutstanding === 0 && totalCredit === 0 ? '<p style="color:#15803d;font-weight:700;">All invoices paid — account is clear</p>' : ''}
-    </div>
-    </body></html>`
-
+    const html = buildStatementHtml(entries)
     const win = window.open('', '_blank')
     if (win) { win.document.write(html); win.document.close(); win.focus(); setTimeout(() => win.print(), 350) }
+  }
+
+  // The server rebuilds the statement from the account's own records and mails it to the
+  // address on the session, so the client can only ever email themselves.
+  async function emailStatement() {
+    setEmailing(true)
+    setEmailNote(null)
+    try {
+      const res = await fetch('/api/account/email-document', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'statement' }),
+      })
+      const data = await res.json().catch(() => ({}))
+      setEmailNote(res.ok
+        ? { ok: true, text: `Sent to ${data.email || 'your email address'}` }
+        : { ok: false, text: data.error || 'Could not send the email' })
+    } catch {
+      setEmailNote({ ok: false, text: 'Could not send the email' })
+    } finally {
+      setEmailing(false)
+    }
   }
 
   if (loading) {
@@ -240,6 +190,8 @@ export default function OrdersPage() {
           <p className="text-sm text-gray-500 mt-0.5">All your orders, bookings and documents</p>
         </div>
         {entries.some(e => e.type === 'invoice') && (
+          <div className="flex flex-col items-end gap-2 flex-shrink-0">
+          <div className="flex items-center justify-end gap-2 flex-wrap">
           <button
             onClick={downloadStatement}
             className="flex items-center gap-2 text-sm px-4 py-2 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors"
@@ -247,6 +199,23 @@ export default function OrdersPage() {
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
             Download Statement
           </button>
+          <button
+            onClick={emailStatement}
+            disabled={emailing}
+            className="flex items-center gap-2 text-sm px-4 py-2 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {emailing ? (
+              <span className="w-4 h-4 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
+            ) : (
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
+            )}
+            {emailing ? 'Sending…' : 'Email Statement'}
+          </button>
+          </div>
+          {emailNote && (
+            <p className={`text-xs font-semibold ${emailNote.ok ? 'text-green-600' : 'text-red-600'}`}>{emailNote.text}</p>
+          )}
+          </div>
         )}
       </div>
 
@@ -369,10 +338,12 @@ export default function OrdersPage() {
                     onClick={() => canView && setViewingId(entry.id)}
                     title={canView ? 'Open document' : undefined}
                   >
-                    {/* Icon */}
-                    <div className="w-10 h-10 rounded-xl bg-gray-50 flex items-center justify-center text-xl flex-shrink-0">
-                      {meta.icon}
-                    </div>
+                    {/* Icon — documents have the View icon instead */}
+                    {!canView && (
+                      <div className="w-10 h-10 rounded-xl bg-gray-50 flex items-center justify-center text-xl flex-shrink-0">
+                        {meta.icon}
+                      </div>
+                    )}
 
                     {/* Info */}
                     <div className="flex-1 min-w-0">
@@ -384,6 +355,11 @@ export default function OrdersPage() {
                         <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusCls}`}>
                           {entry.status.charAt(0).toUpperCase() + entry.status.slice(1)}
                         </span>
+                        {entry.preOrderDeposit && (
+                          <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-amber-100 text-amber-700">
+                            Pre Order Deposit
+                          </span>
+                        )}
                       </div>
                       <p className="text-sm text-gray-500 mt-0.5 truncate">{itemSummary}</p>
                       <p className="text-xs text-gray-400 mt-0.5">
@@ -403,6 +379,17 @@ export default function OrdersPage() {
                       {isInvoice && outstanding === 0 && (entry.amountPaid ?? 0) > 0 && (
                         <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-green-100 text-green-700">
                           Paid
+                        </span>
+                      )}
+                      {/* Quotes / Sales Orders: same deposit info the admin Orders list shows */}
+                      {!isInvoice && canView && entry.status !== 'archived' && (entry.amountPaid ?? 0) > 0.005 && (
+                        <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-green-100 text-green-700">
+                          ✓ Deposit Paid {fmt(entry.amountPaid ?? 0)}
+                        </span>
+                      )}
+                      {!isInvoice && canView && entry.status !== 'archived' && entry.preOrderDeposit && (entry.amountPaid ?? 0) <= 0.005 && (entry.depositRequired ?? 0) > 0.005 && (
+                        <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">
+                          Deposit Required {fmt(entry.depositRequired ?? 0)}
                         </span>
                       )}
                     </div>
