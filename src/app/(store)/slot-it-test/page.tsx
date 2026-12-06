@@ -2,7 +2,7 @@ import { blobRead } from '@/lib/blob-storage'
 import { db } from '@/lib/db'
 import { clientQuoteZAR } from '@/lib/preorder-pricing'
 import { getMergedItems } from '@/lib/supplier-catalogue'
-import { fitsForSku, fitTypesByClass } from '@/lib/slotit-fitment'
+import { getFitment } from '@/lib/slotit-fitment'
 import { PRICE_DISCLAIMER, type SupplierCatalogueItem } from '@/types/supplier-preorder'
 import SlotItTest, { type SlotItCard } from '@/components/pages/SlotItTest'
 
@@ -26,9 +26,10 @@ export const metadata = {
 }
 
 export default async function SlotItTestPage() {
-  const [items, catalogue] = await Promise.all([
+  const [items, catalogue, fitment] = await Promise.all([
     getMergedItems({ brands: ['Slot.it'], limit: 1000 }),
     blobRead<SupplierCatalogueItem[]>('data/supplier-catalogue.json', []),
+    getFitment(),
   ])
 
   const categoryBySku = new Map<string, string>()
@@ -67,9 +68,9 @@ export default async function SlotItTestPage() {
       priceBasis: quote.basis,
       qtyAvailable: Math.max(0, i.qtyAvailable || 0),
       productId: productIdBySku.get(i.sku) || null,
-      fits: fitsForSku(i.sku),
+      fits: fitment.fitsForSku(i.sku),
     }
   })
 
-  return <SlotItTest items={cards} disclaimer={PRICE_DISCLAIMER} carTypes={fitTypesByClass()} />
+  return <SlotItTest items={cards} disclaimer={PRICE_DISCLAIMER} carTypes={fitment.typesByClass()} />
 }

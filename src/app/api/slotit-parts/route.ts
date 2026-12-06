@@ -9,6 +9,7 @@ import {
   type SlotItCarRow,
 } from '@/lib/slotit-parts-match'
 import { blobRead } from '@/lib/blob-storage'
+import { getFitment, type FitAnswer, type FitHow } from '@/lib/slotit-fitment'
 import {
   candidateSkus, resolveCodes, SLOTIT_DIAGRAM_KEYS,
   type SlotItDiagramIndex, type StoredSlotItCar,
@@ -60,7 +61,11 @@ async function loadDiagram(sku: string): Promise<{ car: StoredSlotItCar; otherLi
   const parsed = parseCarSku(sku)
   if (!parsed) return null
   const index = await blobRead<SlotItDiagramIndex>(SLOTIT_DIAGRAM_KEYS.index, { updatedAt: '', cars: {} })
-  const exact = `CA${parsed.num}${parsed.variant}`.toUpperCase()
+  // Index keys are zero-padded (CA02H) — compare number + livery, never the raw string.
+  const exact = Object.keys(index.cars).find((c) => {
+    const m = c.toUpperCase().match(/^CA(\d+)([A-Z]?)$/)
+    return m && Number(m[1]) === parsed.num && m[2] === parsed.variant.toUpperCase()
+  }) ?? ''
   const sameCar = Object.keys(index.cars)
     .filter((c) => {
       const m = c.match(/^CA(\d+)/)
@@ -113,12 +118,17 @@ async function build(req: NextRequest, admin: boolean) {
   const isCar = isSlotItCar(sku, brand)
   const carRows = isCar ? carsForSku(CARS, sku) : []
   const fitRows = !isCar && isSlotItBrand(brand) ? carsUsingPart(CARS, sku) : []
+  // Car type <-> parts by Class, built live from the Supplier Catalogue (src/lib/slotit-fitment.ts).
+  // Slot.it only — a CA/CH code means nothing on another brand.
+  const fit: FitAnswer = isSlotItBrand(brand) || sku.startsWith('SICA')
+    ? await getFitment().then((f) => f.fitmentFor(sku)).catch((): FitAnswer => ({ kind: 'unknown' }))
+    : { kind: 'unknown' }
 
   try {
     const found = isCar ? await loadDiagram(sku) : null
-    if (carRows.length === 0 && !found && fitRows.length === 0) return NextResponse.json(empty)
+    if (carRows.length === 0 && !found && fitRows.length === 0 && fit.kind === 'unknown') return NextResponse.json(empty)
 
-    if (carRows.length > 0 || found) {
+    if (carRows.length > 0 || found || fit.kind === 'car') {
       // One merged parts list across the rows (CA04/05 style codes, or an
       // ambiguous livery that matched two rows) — a part listed twice shows once.
       const groups: { key: string; label: string; skus: string[] }[] = PART_GROUPS.map((g) => ({
@@ -129,7 +139,8 @@ async function build(req: NextRequest, admin: boolean) {
 
       // Diagram pin codes are hyphen tokens; look up every join they could make.
       const pinTokens = found ? found.car.diagrams.flatMap((d) => d.pins.map((p) => p.tokens)) : []
-      const lookup = [...new Set([...groups.flatMap((g) => g.skus), ...pinTokens.flatMap(candidateSkus)])]
+      const fitSkus = fit.kind === 'car' ? [...fit.groups.flatMap((g) => g.skus), ...fit.universal] : []
+      const lookup = [...new Set([...groups.flatMap((g) => g.skus), ...pinTokens.flatMap(candidateSkus), ...fitSkus])]
       const [prodRes, merged] = await Promise.all([
         db.query(
           `SELECT id, sku, title, price, discount_pct, quantity, image_url, images, status
@@ -169,6 +180,25 @@ async function build(req: NextRequest, admin: boolean) {
         groups.push({ key: 'diagram', label: carRows.length ? 'Also on the slot.it diagram' : 'Parts on the slot.it diagram', skus: extra })
       }
 
+      // Everything else the full catalogue says fits this car type (Rule: every car
+      // has parts). A part already listed above is not repeated.
+      if (fit.kind === 'car') {
+        const shown = new Set(groups.flatMap((g) => g.skus))
+        const FIT_GROUPS: { hows: FitHow[]; key: string; label: string }[] = [
+          { hows: ['specific', 'on the car'], key: 'fit-more', label: 'More parts for this car' },
+          { hows: ['fits'], key: 'fit-fits', label: 'Fits this car' },
+          { hows: ['tuning option'], key: 'fit-tuning', label: 'Tuning options & upgrades' },
+          { hows: ['same size'], key: 'fit-wheels', label: 'Same-size wheels' },
+          { hows: ['other compound'], key: 'fit-tyres', label: 'Same tyre, other compounds' },
+        ]
+        for (const fg of FIT_GROUPS) {
+          const skus = fit.groups.filter((g) => fg.hows.includes(g.how)).flatMap((g) => g.skus).filter((s) => !shown.has(s))
+          if (skus.length) { groups.push({ key: fg.key, label: fg.label, skus }); skus.forEach((s) => shown.add(s)) }
+        }
+        const all = fit.universal.filter((s) => !shown.has(s))
+        if (all.length) groups.push({ key: 'fit-all', label: 'Fits every Slot.it car — screws, braid, magnets, tools…', skus: all })
+      }
+
       const item = (code: string) => {
         const p = bySku.get(code)
         const m = cat.get(code)
@@ -195,6 +225,7 @@ async function build(req: NextRequest, admin: boolean) {
 
       return NextResponse.json({
         kind: 'car',
+        carType: fit.kind === 'car' ? { type: fit.type, class: fit.class } : null,
         cars: carRows.map((c) => ({ model: c.model, carCode: c.carCode, note: c.note || '', pages: c.cataloguePages })),
         groups: groups.map((g) => ({ key: g.key, label: g.label, items: g.skus.map(item) })),
         diagram: found
@@ -243,6 +274,11 @@ async function build(req: NextRequest, admin: boolean) {
       kind: 'part',
       cars: [],
       groups: [],
+      // Every Slot.it car TYPE it fits, by Class (full 2024 catalogue + slot.it diagrams).
+      fitClasses: fit.kind === 'part' ? fit.byClass : [],
+      fitSources: fit.kind === 'part' ? fit.sources : [],
+      fitAll: fit.kind === 'all' ? fit.source : null,
+      notCarPart: fit.kind === 'none' ? fit.reason : null,
       fits: fitRows.map((f) => ({
         model: f.car.model,
         carCode: f.car.carCode,

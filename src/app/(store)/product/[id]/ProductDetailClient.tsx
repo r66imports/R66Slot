@@ -5,7 +5,6 @@ import Link from 'next/link'
 import { useLocalCart } from '@/context/local-cart-context'
 import { retailDiscountPct, sellingPrice } from '@/lib/retail-discount'
 import SlotItMatchingParts from '@/components/slotit/SlotItMatchingParts'
-import SlotItFitment from '@/components/slotit/SlotItFitment'
 
 export default function ProductDetailClient({ id }: { id: string }) {
   const [product, setProduct] = useState<any>(null)
@@ -198,8 +197,6 @@ export default function ProductDetailClient({ id }: { id: string }) {
       </div>
 
       {/* Slot.it only — renders nothing for products the parts catalogue does not cover. */}
-      {/* Slot.it car type ↔ parts, by Class — Slot.it products only (CA… means nothing for other brands). */}
-      {product.sku && /^slot.?it$/i.test((product.brand || '').trim()) && <SlotItFitment sku={product.sku} />}
       {product.sku && <SlotItMatchingParts sku={product.sku} brand={product.brand || ''} mode="store" />}
     </div>
   )

@@ -29,6 +29,13 @@ interface PartItem {
 }
 interface Data {
   kind: 'none' | 'car' | 'part'
+  /** Full-catalogue fitment (src/lib/slotit-fitment.ts): the car's type + Class… */
+  carType?: { type: string; class: string } | null
+  /** …or, on a part, every Slot.it car type it fits, by Class. */
+  fitClasses?: { class: string; cars: { type: string; how: string; source: string }[] }[]
+  fitSources?: string[]
+  fitAll?: string | null
+  notCarPart?: string | null
   cars: { model: string; carCode: string; note: string; pages: string }[]
   groups: { key: string; label: string; items: PartItem[] }[]
   fits: {
@@ -105,6 +112,7 @@ export default function SlotItMatchingParts({
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
         <h3 className="text-sm font-medium text-gray-700 mb-1">{title}</h3>
         {inner}
+        <DiagramReimport />
       </div>
     ) : (
       <section className="mt-12 border-t border-gray-100 pt-8">
@@ -114,9 +122,39 @@ export default function SlotItMatchingParts({
     )
 
   if (data.kind === 'part') {
+    const byClass = data.fitClasses || []
+    if (!byClass.length && !data.fits.length) {
+      if (data.fitAll) return wrap('Fits every Slot.it car', <p className="text-xs text-gray-500">Source: {data.fitAll}</p>)
+      if (data.notCarPart) return wrap('Not a car part', <p className="text-sm text-gray-500">{data.notCarPart}</p>)
+      return null
+    }
+    const carLink = (type: string) => (admin ? null : `/slot-it-test?car=${encodeURIComponent(type)}`)
     return wrap('Fits these Slot.it cars', (
       <>
-        <p className="text-xs text-gray-500 mb-4">From the Slot.it Spare Parts catalogue.</p>
+        {byClass.length > 0 && (
+          <div className="space-y-4 mb-6">
+            <p className="text-xs text-gray-500">Every Slot.it car type this part fits, by Class.{!admin && ' Pick your car to see every part for it.'}</p>
+            {byClass.map((g) => (
+              <div key={g.class}>
+                <h3 className="text-xs font-bold uppercase tracking-widest text-red-700 mb-2">{g.class}</h3>
+                <div className="flex flex-wrap gap-2">
+                  {g.cars.map((c) => {
+                    const cls = `text-sm rounded-full px-3 py-1.5 border ${c.how === 'tuning option' ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-white border-gray-300 text-gray-800'}`
+                    const label = <>{c.type}{c.how === 'tuning option' && <span className="ml-1 text-xs opacity-70">(upgrade)</span>}</>
+                    const href = carLink(c.type)
+                    return href
+                      ? <Link key={c.type} href={href} title={c.source} className={`${cls} hover:border-red-500`}>{label}</Link>
+                      : <span key={c.type} title={c.source} className={cls}>{label}</span>
+                  })}
+                </div>
+              </div>
+            ))}
+            {data.fitSources && data.fitSources.length > 0 && (
+              <p className="text-[11px] text-gray-400">Source: {data.fitSources.join(' · ')}</p>
+            )}
+          </div>
+        )}
+        {data.fits.length > 0 && <p className="text-xs text-gray-500 mb-3">Listed for these cars in the Slot.it catalogue table{data.fits.some((f) => f.products.length) ? ' — with the cars we sell' : ''}:</p>}
         <ul className="space-y-3">
           {data.fits.map((f) => (
             <li key={f.carCode + f.model} className="rounded-lg border border-gray-200 p-3">
@@ -152,6 +190,13 @@ export default function SlotItMatchingParts({
       {data.diagram && data.diagram.diagrams.length > 0 && (
         <PartsDiagram d={data.diagram} itemBySku={itemBySku} admin={admin} productHref={productHref} />
       )}
+      {data.carType && (
+        <p className="text-sm text-gray-700 mb-1">
+          <span className="font-semibold">{data.carType.type}</span>
+          <span className="text-gray-400"> · Class: </span>
+          <span className="font-semibold">{data.carType.class}</span>
+        </p>
+      )}
       <p className="text-xs text-gray-500 mb-4">
         {data.cars.length > 0
           ? <>For the {data.cars.map((c) => `${c.model} (${c.carCode})`).join(' / ')} — from the Slot.it Spare Parts catalogue{data.diagram ? ' and slot.it parts diagram' : ''}.</>
@@ -165,8 +210,9 @@ export default function SlotItMatchingParts({
           instead of a heading per card. The diagram's extra parts keep their own grid. */}
       <div className="space-y-5">
         {(() => {
-          const table = data.groups.filter((g) => g.key !== 'diagram')
-          const diagramGroups = data.groups.filter((g) => g.key === 'diagram')
+          const table = data.groups.filter((g) => g.key !== 'diagram' && !g.key.startsWith('fit-'))
+          const diagramGroups = data.groups.filter((g) => g.key === 'diagram' || (g.key.startsWith('fit-') && g.key !== 'fit-all'))
+          const allCars = data.groups.find((g) => g.key === 'fit-all')
           return (
             <>
               {table.length > 0 && (
@@ -190,6 +236,18 @@ export default function SlotItMatchingParts({
                   </div>
                 </div>
               ))}
+              {allCars && (
+                <details className="rounded-lg border border-gray-200">
+                  <summary className="cursor-pointer px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
+                    {allCars.label} ({allCars.items.length})
+                  </summary>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-2">
+                    {allCars.items.map((it) => (
+                      <PartCard key={it.sku} it={it} admin={admin} href={it.productId ? productHref(it.productId) : null} />
+                    ))}
+                  </div>
+                </details>
+              )}
             </>
           )
         })()}
@@ -235,7 +293,7 @@ function PartCard({ it, admin, href, group }: { it: PartItem; admin: boolean; hr
     </div>
   )
   if (href) return <Link href={href} className="block">{body}</Link>
-  if (!admin) return <Link href="/account/supplier-preorders" className="block" title="Request it on Supplier Pre Orders">{body}</Link>
+  if (!admin) return <Link href={`/slot-it-test/${encodeURIComponent(it.sku)}`} className="block" title="See it and order it">{body}</Link>
   return body
 }
 
@@ -304,7 +362,7 @@ function PartsDiagram({
             <ul className="space-y-1.5">
               {pin.skus.map((s) => {
                 const it = itemBySku.get(s)
-                const href = it?.productId ? productHref(it.productId) : !admin ? '/account/supplier-preorders' : null
+                const href = it?.productId ? productHref(it.productId) : !admin ? `/slot-it-test/${encodeURIComponent(s)}` : null
                 const line = (
                   <span className="flex flex-wrap items-baseline gap-x-2">
                     <span className="font-mono text-sm font-semibold text-gray-900">{s}</span>
@@ -341,6 +399,116 @@ function PartsDiagram({
           <a href={d.albumPdf} target="_blank" rel="noopener noreferrer" className="text-red-600 hover:underline">Album (PDF)</a>
         )}
       </p>
+    </div>
+  )
+}
+
+/**
+ * Admin: re-import every slot.it car page (POST /api/admin/slotit-diagrams/import,
+ * one post per request — slot.it is slow and Cloudflare cuts a request at 100 s).
+ * Safe to run any time: photos already copied are skipped, cars are overwritten
+ * with their latest parse, nothing touches products or stock. Runs in this tab,
+ * one request at a time — each request rewrites the shared car index, so two in
+ * parallel would drop each other's entries. Stop ends it after the current post.
+ */
+function DiagramReimport() {
+  const [status, setStatus] = useState<{ updatedAt: string; cars: number } | null>(null)
+  const [running, setRunning] = useState(false)
+  const [progress, setProgress] = useState({ done: 0, total: 0, cars: 0, photos: 0 })
+  const [unreadable, setUnreadable] = useState<string[]>([])
+  const [message, setMessage] = useState('')
+  const stop = useRef(false)
+
+  const loadStatus = () =>
+    fetch('/api/admin/slotit-diagrams/import')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => s && setStatus({ updatedAt: s.updatedAt, cars: s.cars }))
+      .catch(() => {})
+
+  useEffect(() => { loadStatus() }, [])
+
+  const importOne = async (n: number) => {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const r = await fetch(`/api/admin/slotit-diagrams/import?page=${n}&perPage=1`, { method: 'POST' })
+        const j = await r.json()
+        if (r.ok && !j.error) return j
+      } catch { /* retried below */ }
+    }
+    return null
+  }
+
+  const run = async () => {
+    stop.current = false
+    setRunning(true)
+    setUnreadable([])
+    setMessage('')
+    const first = await importOne(1)
+    if (!first) { setMessage('Could not reach the import — try again.'); setRunning(false); return }
+    const total = first.totalPages || 1
+    let next = 2
+    const tally = { done: 1, total, cars: first.imported.length, photos: first.imagesCopied }
+    const bad: string[] = [...(first.unreadable || [])]
+    setProgress({ ...tally })
+
+    const worker = async () => {
+      while (!stop.current && next <= total) {
+        const n = next++
+        const j = await importOne(n)
+        tally.done++
+        if (j) {
+          tally.cars += j.imported.length
+          tally.photos += j.imagesCopied
+          bad.push(...(j.unreadable || []))
+        } else bad.push(`post #${n}`)
+        setProgress({ ...tally })
+        setUnreadable([...bad])
+      }
+    }
+    await worker()
+    setMessage(stop.current ? `Stopped after ${tally.done} of ${total} posts.` : `Done — ${tally.done} posts checked.`)
+    setRunning(false)
+    loadStatus()
+  }
+
+  const when = status?.updatedAt
+    ? new Date(status.updatedAt).toLocaleString('en-ZA', { dateStyle: 'medium', timeStyle: 'short' })
+    : 'never'
+
+  return (
+    <div className="mt-5 border-t border-gray-100 pt-4 text-xs text-gray-600">
+      <div className="flex flex-wrap items-center gap-3">
+        <span>slot.it diagrams: <strong>{status?.cars ?? '…'}</strong> cars · last import {when}</span>
+        {!running ? (
+          <button type="button" onClick={run}
+            className="px-3 py-1.5 rounded-md bg-gray-900 text-white font-semibold hover:bg-black">
+            Re-import slot.it diagrams
+          </button>
+        ) : (
+          <button type="button" onClick={() => { stop.current = true }}
+            className="px-3 py-1.5 rounded-md border border-gray-300 font-semibold hover:bg-gray-50">
+            Stop
+          </button>
+        )}
+      </div>
+      {(running || progress.total > 0) && (
+        <div className="mt-2">
+          <div className="h-1.5 w-full rounded bg-gray-100 overflow-hidden">
+            <div className="h-full bg-red-600 transition-all"
+              style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%` }} />
+          </div>
+          <p className="mt-1">
+            Post {progress.done} of {progress.total} · {progress.cars} cars updated · {progress.photos} new photos copied
+            {running && ' · keep this tab open'}
+          </p>
+        </div>
+      )}
+      {message && <p className="mt-1 font-semibold text-gray-800">{message}</p>}
+      {unreadable.length > 0 && (
+        <p className="mt-1 text-amber-700">
+          slot.it pages that could not be read (left as they were): {unreadable.join(', ')}
+        </p>
+      )}
     </div>
   )
 }

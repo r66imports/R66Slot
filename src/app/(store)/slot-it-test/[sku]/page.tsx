@@ -6,7 +6,6 @@ import { clientQuoteZAR } from '@/lib/preorder-pricing'
 import { getMergedItems } from '@/lib/supplier-catalogue'
 import { PRICE_DISCLAIMER, type SupplierCatalogueItem } from '@/types/supplier-preorder'
 import SlotItMatchingParts from '@/components/slotit/SlotItMatchingParts'
-import SlotItFitment from '@/components/slotit/SlotItFitment'
 
 /**
  * Item page for a Slot.it SKU that has no storefront product page — the
@@ -148,9 +147,6 @@ export default async function SlotItItemPage({ params }: Props) {
           )}
         </div>
       </div>
-
-      {/* Car type ↔ parts, by Class (full 2024 catalogue + slot.it diagrams). */}
-      <SlotItFitment sku={item.sku} />
 
       {/* Same Slot.it matching parts + diagrams as the product page. */}
       <SlotItMatchingParts sku={item.sku} brand="Slot.it" mode="store" />
