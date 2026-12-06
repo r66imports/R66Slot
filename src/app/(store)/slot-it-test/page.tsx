@@ -2,6 +2,7 @@ import { blobRead } from '@/lib/blob-storage'
 import { db } from '@/lib/db'
 import { clientQuoteZAR } from '@/lib/preorder-pricing'
 import { getMergedItems } from '@/lib/supplier-catalogue'
+import { fitsForSku, fitTypesByClass } from '@/lib/slotit-fitment'
 import { PRICE_DISCLAIMER, type SupplierCatalogueItem } from '@/types/supplier-preorder'
 import SlotItTest, { type SlotItCard } from '@/components/pages/SlotItTest'
 
@@ -66,8 +67,9 @@ export default async function SlotItTestPage() {
       priceBasis: quote.basis,
       qtyAvailable: Math.max(0, i.qtyAvailable || 0),
       productId: productIdBySku.get(i.sku) || null,
+      fits: fitsForSku(i.sku),
     }
   })
 
-  return <SlotItTest items={cards} disclaimer={PRICE_DISCLAIMER} />
+  return <SlotItTest items={cards} disclaimer={PRICE_DISCLAIMER} carTypes={fitTypesByClass()} />
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 
 export interface SlotItCard {
@@ -14,14 +14,30 @@ export interface SlotItCard {
   qtyAvailable: number
   /** Active Inventory product → card opens /product/<id>; null → Supplier Pre Orders. */
   productId: string | null
+  /** Slot.it car types this SKU fits (src/lib/slotit-fitment.ts); 'ALL' = every car. */
+  fits: string[] | 'ALL'
 }
 
 type Sort = 'sku' | 'price-asc' | 'price-desc' | 'stock'
 
 const fmtR = (n: number) => 'R' + n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
 
-export default function SlotItTest({ items, disclaimer }: { items: SlotItCard[]; disclaimer: string }) {
+export default function SlotItTest({
+  items,
+  disclaimer,
+  carTypes,
+}: {
+  items: SlotItCard[]
+  disclaimer: string
+  carTypes: { class: string; types: string[] }[]
+}) {
   const [category, setCategory] = useState('All')
+  const [car, setCar] = useState('')
+  // ?car=Mazda%20767B — the "Fits these Slot.it cars" links on part pages land here.
+  useEffect(() => {
+    const c = new URLSearchParams(window.location.search).get('car')
+    if (c) setCar(c)
+  }, [])
   const [q, setQ] = useState('')
   const [sort, setSort] = useState<Sort>('sku')
   const [inStockOnly, setInStockOnly] = useState(false)
@@ -39,6 +55,7 @@ export default function SlotItTest({ items, disclaimer }: { items: SlotItCard[];
     const list = items.filter(
       (i) =>
         (category === 'All' || i.category === category) &&
+        (!car || i.fits === 'ALL' || i.fits.includes(car)) &&
         (!inStockOnly || i.qtyAvailable > 0) &&
         words.every((w) => `${i.sku} ${i.description} ${i.category}`.toLowerCase().includes(w))
     )
@@ -47,7 +64,7 @@ export default function SlotItTest({ items, disclaimer }: { items: SlotItCard[];
     else if (sort === 'price-desc') list.sort((a, b) => (b.priceZAR || 0) - (a.priceZAR || 0))
     else if (sort === 'stock') list.sort((a, b) => b.qtyAvailable - a.qtyAvailable)
     return list
-  }, [items, category, q, sort, inStockOnly])
+  }, [items, category, q, sort, inStockOnly, car])
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -71,6 +88,18 @@ export default function SlotItTest({ items, disclaimer }: { items: SlotItCard[];
       <div className="container mx-auto px-4 py-8">
         {/* Controls */}
         <div className="flex flex-col md:flex-row gap-3 md:items-center mb-4">
+          <select
+            value={car}
+            onChange={(e) => setCar(e.target.value)}
+            className={`border rounded-lg px-3 py-2.5 bg-white md:w-72 ${car ? 'border-red-500 ring-2 ring-red-200' : 'border-gray-300'}`}
+          >
+            <option value="">Pick your Slot.it car — all parts</option>
+            {carTypes.map((g) => (
+              <optgroup key={g.class} label={g.class}>
+                {g.types.map((t) => <option key={t} value={t}>{t}</option>)}
+              </optgroup>
+            ))}
+          </select>
           <input
             type="search"
             value={q}
@@ -113,15 +142,20 @@ export default function SlotItTest({ items, disclaimer }: { items: SlotItCard[];
 
         <p className="text-sm text-gray-500 mb-4">
           Showing {shown.length} of {items.length}
+          {car && (
+            <>
+              {' '}— parts that fit the <b>{car}</b>{' '}
+              <button onClick={() => setCar('')} className="text-red-600 underline">clear</button>
+            </>
+          )}
         </p>
 
         {/* Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-          {/* A stocked product opens its product page (cars show their parts diagram there);
-              a catalogue-only line has no page, so it goes to Supplier Pre Orders to request it. */}
+          {/* An active product opens its product page; every other SKU opens its
+              Slot.it item page (same layout, matching parts + diagrams). */}
           {shown.map((i) => (
-            <Link key={i.sku} href={i.productId ? `/product/${i.productId}` : '/account/supplier-preorders'}
-              title={i.productId ? undefined : 'Request it on Supplier Pre Orders'}
+            <Link key={i.sku} href={i.productId ? `/product/${i.productId}` : `/slot-it-test/${encodeURIComponent(i.sku)}`}
               className="bg-white rounded-lg shadow-sm hover:shadow-lg hover:ring-1 hover:ring-red-300 transition-shadow overflow-hidden flex flex-col">
               <div className="aspect-square bg-white flex items-center justify-center p-3 border-b border-gray-100">
                 {i.imageUrl ? (
@@ -151,7 +185,7 @@ export default function SlotItTest({ items, disclaimer }: { items: SlotItCard[];
                     </span>
                   )}
                   <span className="block mt-2 text-xs font-semibold text-red-600">
-                    {i.productId ? 'View product →' : 'Request on Supplier Pre Orders →'}
+                    View product →
                   </span>
                 </div>
               </div>
