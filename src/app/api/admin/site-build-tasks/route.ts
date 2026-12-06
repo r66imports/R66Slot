@@ -244,7 +244,7 @@ export async function GET() {
 
     // ── Step 8 · Live Stock Audit: unsynced and oversold ──
     let auditRows: any[] = []
-    try { auditRows = (await (await getStockAudit()).json()).rows || [] } catch { /* audit unavailable */ }
+    try { auditRows = (await (await getStockAudit(new Request('http://local/api/admin/orders/stock-audit'))).json()).rows || [] } catch { /* audit unavailable */ }
     const live: TaskRow[] = []
     const liveKeys = new Set<string>()
     for (const r of auditRows) {

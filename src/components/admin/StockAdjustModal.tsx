@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useState } from 'react'
+import SkuAuditPanel, { type PendingDoc } from './SkuAuditPanel'
 
 type Reason = 'count' | 'writeoff' | 'received'
 interface Prod { id: string; sku: string; title: string; quantity: number }
@@ -19,7 +20,7 @@ const REASONS: { key: Reason; label: string; hint: string; field: string }[] = [
 ]
 
 export default function StockAdjustModal({
-  sku, docRef, pickedQty, docked, onClose, onDone,
+  sku, docRef, pickedQty, docked, showAudit, pending, onClose, onDone,
 }: {
   sku: string
   /** Document the adjustment was made from (e.g. INV0026) — goes on the log reference. */
@@ -29,6 +30,10 @@ export default function StockAdjustModal({
   pickedQty?: number
   /** Open top-left beside a document window (which moves right) instead of centred. */
   docked?: boolean
+  /** Show the SKU's Stock Audit (what was sold, where it came in) under the form. */
+  showAudit?: boolean
+  /** Open document's unsaved qty of this SKU — the audit shows the change live. */
+  pending?: PendingDoc
   onClose: () => void
   onDone?: (r: { sku: string; qtyBefore: number; qtyAfter: number }) => void
 }) {
@@ -41,6 +46,9 @@ export default function StockAdjustModal({
   const [err, setErr] = useState('')
   const [saved, setSaved] = useState<string>('')
   const [allowed, setAllowed] = useState<Reason[]>([])
+  const [auditKey, setAuditKey] = useState(0)
+  // Units the open, unsaved order will put back (or take) on Save — from the audit panel.
+  const [shift, setShift] = useState(0)
 
   const load = async () => {
     setErr('')
@@ -60,14 +68,21 @@ export default function StockAdjustModal({
   const prod = prods?.find(p => p.id === pid)
   const n = qty.trim() === '' ? NaN : Number(qty)
   const valid = allowed.includes(reason) && Number.isInteger(n) && (reason === 'count' ? n >= 0 : n >= 1)
-  const addBack = reason === 'count' && docRef && pickedQty ? Math.max(0, pickedQty) : 0
-  const sendQty = reason === 'count' ? n + addBack : n
+  // Not-deducted order: its CURRENT lines come off the book on Save, so they are what is
+  // added back to a count taken after picking (the line may have changed since Adjust).
+  const picked = pending && !pending.deducted ? pending.nowQty : pickedQty
+  const addBack = reason === 'count' && docRef && picked ? Math.max(0, picked) : 0
+  // Deducted order with an unsaved change: Save will move the book by `shift`, so a count
+  // is sent net of it and the shelf figure is what remains once the order is saved.
+  const sendQty = reason === 'count' ? n + addBack - shift : n
+  const liveQty = prod ? prod.quantity + shift : 0
   const after = !prod || !valid ? null
-    : reason === 'count' ? sendQty : reason === 'writeoff' ? prod.quantity - n : prod.quantity + n
+    : reason === 'count' ? n + addBack : reason === 'writeoff' ? liveQty - n : liveQty + n
   const r = REASONS.find(x => x.key === reason)!
 
   const save = async () => {
     if (!prod || !valid) return
+    if (reason === 'count' && sendQty < 0) { setErr(`Save ${docRef} first — its unsaved change puts ${shift} back, which is more than the count.`); return }
     setBusy(true); setErr(''); setSaved('')
     try {
       const res = await fetch('/api/admin/stock-adjustment', {
@@ -75,7 +90,7 @@ export default function StockAdjustModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           productId: prod.id, reason, qty: sendQty, docRef,
-          note: [note, addBack ? `counted ${n} after picking + ${addBack} on ${docRef}` : ''].filter(Boolean).join('; '),
+          note: [note, addBack ? `counted ${n} after picking + ${addBack} on ${docRef}` : '', reason === 'count' && shift ? `counted ${n}; ${docRef} unsaved change ${shift > 0 ? '+' : ''}${shift} on Save` : ''].filter(Boolean).join('; '),
         }),
       })
       const d = await res.json()
@@ -83,13 +98,14 @@ export default function StockAdjustModal({
       setSaved(`${d.sku}: ${d.qtyBefore} → ${d.qtyAfter}`)
       setQty(''); setNote('')
       onDone?.({ sku: d.sku, qtyBefore: d.qtyBefore, qtyAfter: d.qtyAfter })
+      setAuditKey(k => k + 1)
       await load()
     } catch (e: any) { setErr(e.message) } finally { setBusy(false) }
   }
 
   return (
     <div data-movable-popup className={`fixed inset-0 z-[70] flex p-4 pointer-events-none ${docked ? 'items-start justify-start' : 'items-center justify-center'}`}>
-      <div className="pointer-events-auto bg-white rounded-xl shadow-2xl border border-gray-300 w-full max-w-md">
+      <div className={`pointer-events-auto bg-white rounded-xl shadow-2xl border border-gray-300 w-full ${showAudit ? 'max-w-2xl max-h-[92vh] overflow-y-auto' : 'max-w-md'}`}>
         <div className="flex items-center justify-between px-5 py-3 border-b border-gray-200 cursor-move bg-gray-50 rounded-t-xl">
           <div>
             <h3 className="text-sm font-bold text-gray-900">Stock Adjustment</h3>
@@ -118,7 +134,10 @@ export default function StockAdjustModal({
               {prod && (
                 <div className="flex items-baseline justify-between">
                   <p className="text-sm text-gray-700 truncate pr-3">{prod.title}</p>
-                  <p className="text-sm whitespace-nowrap">In stock <span className={`text-lg font-bold ${prod.quantity < 0 ? 'text-red-600' : 'text-gray-900'}`}>{prod.quantity}</span></p>
+                  <p className="text-sm whitespace-nowrap text-right">
+                    In stock <span className={`text-lg font-bold ${liveQty < 0 ? 'text-red-600' : shift ? 'text-amber-700' : 'text-gray-900'}`}>{liveQty}</span>
+                    {shift !== 0 && <span className="block text-[10px] font-semibold text-amber-700">saved {prod.quantity} · after Save</span>}
+                  </p>
                 </div>
               )}
 
@@ -171,6 +190,11 @@ export default function StockAdjustModal({
                 </button>
               </div>
             </>
+          )}
+          {showAudit && (
+            <div className="pt-4 border-t border-gray-200">
+              <SkuAuditPanel sku={sku} refreshKey={auditKey} pending={pending} onStockShift={setShift} />
+            </div>
           )}
         </div>
       </div>

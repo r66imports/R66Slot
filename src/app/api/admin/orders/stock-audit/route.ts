@@ -33,9 +33,16 @@ export interface SkuAuditRow {
   historyPartial: boolean   // sales predate the log, so variance cannot be trusted
   noIntakeLogged: boolean   // no intake anywhere — the starting figure is sales worked backwards
   status: 'ok' | 'unsynced' | 'oversold' | 'unaudited' | 'unaccounted'
+  /** SKU on any worksheet (active or archived, sent or not) = came in through R66Slot;
+   *  on none = loaded into Inventory by hand = Route 66 Imports. */
+  importedVia: 'emporium' | 'imports'
+  worksheets: string[]
 }
 
-export async function GET() {
+export async function GET(req: Request) {
+  // ?sku= narrows the reply to one SKU (Orders → Adjust pop-up, Stock Audit card refresh).
+  // Same computation, so the figures always match the Stock Audit page.
+  const onlySku = new URL(req.url).searchParams.get('sku')?.trim().toLowerCase() || ''
   try {
     const docs = await blobRead<OrderDocument[]>(KEY, [])
 
@@ -125,12 +132,19 @@ export async function GET() {
     // then graded against the very sales it was built from, which can only read zero.
     type WsAgg = { qty: number; firstDate: string | null }
     const wsMap: Record<string, WsAgg> = {}
+    const wsNames: Record<string, string[]> = {}
     try {
       const sheets = await blobRead<any[]>('data/worksheets.json', [])
       for (const sheet of sheets || []) {
         const sheetDate = String(sheet?.date || sheet?.createdAt || '').slice(0, 10)
         const items: any[] = Array.isArray(sheet?.items) ? sheet.items : []
+        const sheetName = String(sheet?.name || sheet?.supplier || sheetDate || 'Worksheet')
         for (const it of items) {
+          const anySku = String(it?.sku || '').trim().toLowerCase()
+          if (anySku) {
+            const names = wsNames[anySku] || (wsNames[anySku] = [])
+            if (!names.includes(sheetName)) names.push(sheetName)
+          }
           // Only quantities actually pushed to Inventory are intake. An item still sitting
           // on an open sheet has moved no stock yet, and counting it would book in goods
           // that are still on a boat.
@@ -353,6 +367,8 @@ export async function GET() {
         historyPartial,
         noIntakeLogged,
         status,
+        importedVia: wsNames[k.trim().toLowerCase()] ? 'emporium' : 'imports',
+        worksheets: wsNames[k.trim().toLowerCase()] || [],
       })
     }
 
@@ -364,6 +380,9 @@ export async function GET() {
       return a.sku.localeCompare(b.sku)
     })
 
+    if (onlySku) {
+      return NextResponse.json({ rows: rows.filter(r => r.sku.trim().toLowerCase() === onlySku) })
+    }
     return NextResponse.json({ totalDocs, syncedDocs, unsyncedDocs, rows })
   } catch (err: any) {
     console.error('[stock-audit]', err)

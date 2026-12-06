@@ -1,8 +1,9 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import StockAdjustModal from '@/components/admin/StockAdjustModal'
 import StockAdjustmentHistory from '@/components/admin/StockAdjustmentHistory'
+import { ImportedViaBadge } from '@/components/admin/SkuAuditPanel'
 
 interface InvoiceLine {
   docNumber: string
@@ -30,6 +31,8 @@ interface SkuAuditRow {
   historyPartial?: boolean
   noIntakeLogged?: boolean
   status: 'ok' | 'unsynced' | 'oversold' | 'unaudited' | 'unaccounted'
+  importedVia?: 'emporium' | 'imports'
+  worksheets?: string[]
 }
 
 interface AuditData {
@@ -82,6 +85,32 @@ export default function StockAuditPage() {
   }
 
   useEffect(() => { load() }, [])
+
+  // The table is loaded once, but a Sales Order saved since then has moved stock. The card
+  // re-reads its SKU live when it opens, when it closes, and when you come back to the tab,
+  // and patches the table row so the two always agree.
+  const [detailFresh, setDetailFresh] = useState(false)
+  const refreshSku = useCallback(async (sku: string, toCard: boolean) => {
+    try {
+      const res = await fetch(`/api/admin/orders/stock-audit?sku=${encodeURIComponent(sku)}`, { cache: 'no-store' })
+      if (!res.ok) return
+      const fresh: SkuAuditRow | undefined = (await res.json()).rows?.[0]
+      if (!fresh) return
+      const k = sku.toLowerCase()
+      setData(d => d ? { ...d, rows: d.rows.map(x => x.sku.toLowerCase() === k ? fresh : x) } : d)
+      if (toCard) { setDetail(d => d && d.sku.toLowerCase() === k ? fresh : d); setDetailFresh(true) }
+    } catch { /* keep what is showing */ }
+  }, [])
+  const openDetail = (row: SkuAuditRow) => { setDetail(row); setDetailFresh(false); refreshSku(row.sku, true) }
+  const closeDetail = () => { const sku = detail?.sku; setDetail(null); if (sku) refreshSku(sku, false) }
+  const detailSku = detail?.sku
+  useEffect(() => {
+    if (!detailSku) return
+    const onFocus = () => { if (document.visibilityState === 'visible') refreshSku(detailSku, true) }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onFocus)
+    return () => { window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus) }
+  }, [detailSku, refreshSku])
   useEffect(() => {
     fetch('/api/admin/supplier-contacts')
       .then(r => r.ok ? r.json() : [])
@@ -268,7 +297,7 @@ export default function StockAuditPage() {
                   return (
                     <tr
                       key={row.sku}
-                      onClick={() => setDetail(row)}
+                      onClick={() => openDetail(row)}
                       className={`cursor-pointer transition-colors ${
                         row.status === 'oversold' ? 'bg-red-50 hover:bg-red-100' :
                         row.status === 'unaccounted' ? 'bg-orange-50 hover:bg-orange-100' :
@@ -339,7 +368,7 @@ export default function StockAuditPage() {
       {detail && (
         <div
           className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
-          onClick={() => setDetail(null)}
+          onClick={closeDetail}
         >
           <div
             className="bg-white rounded-xl shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col"
@@ -352,6 +381,10 @@ export default function StockAuditPage() {
                   <p className="font-mono text-sm font-bold text-indigo-700">{detail.sku.toUpperCase()}</p>
                   <h2 className="text-lg font-bold text-gray-900 mt-0.5">{detail.title}</h2>
                   {detail.supplier && <p className="text-sm text-gray-500 mt-0.5">Supplier: {detail.supplier}</p>}
+                  <div className="mt-1 flex items-center gap-2">
+                    <ImportedViaBadge via={detail.importedVia} worksheets={detail.worksheets} />
+                    <span className={`text-[11px] ${detailFresh ? 'text-green-600' : 'text-gray-400'}`}>{detailFresh ? '● live' : 'refreshing…'}</span>
+                  </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -361,12 +394,12 @@ export default function StockAuditPage() {
                     Adjust Stock
                   </button>
                   <button
-                    onClick={() => { setHistorySku(detail.sku.toUpperCase()); setTab('history'); setDetail(null) }}
+                    onClick={() => { setHistorySku(detail.sku.toUpperCase()); setTab('history'); closeDetail() }}
                     className="px-3 py-1.5 text-xs font-semibold text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50"
                   >
                     History
                   </button>
-                  <button onClick={() => setDetail(null)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
+                  <button onClick={closeDetail} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
                 </div>
               </div>
 

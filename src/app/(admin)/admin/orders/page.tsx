@@ -659,6 +659,7 @@ function ViewDocumentModal({
         docRef={data.docNumber || undefined}
         pickedQty={adjustLine.pickedQty}
         docked
+        showAudit
         onClose={() => setAdjustLine(null)}
         onDone={(r) => setStockQty((m) => {
           const k = Object.keys(m).find((x) => sameSku(x, r.sku))
@@ -1182,6 +1183,14 @@ function CreateDocumentModal({
   // count taken after picking. A deducted SO/INV already took them off — nothing to add.
   const [adjustLine, setAdjustLine] = useState<{ sku: string; pickedQty?: number } | null>(null)
   const docDeducted = !!(editDoc as any)?.stockDeducted
+  // A deducted document puts back (or takes) the difference between its saved and current
+  // lines on Save. Each line's "In stock" shows the figure after Save, the same rule as the
+  // Stock Adjustment box, so the two never disagree while edits are unsaved.
+  const liveShift = (sku: string) => {
+    if (isQuote || !docDeducted || !sku) return 0
+    const sum = (items: any[]) => items.reduce((a, l) => sameSku(lineSku(l), sku) ? a + (Number(l.qty) || 0) : a, 0)
+    return sum(((editDoc as any)?.lineItems || []) as any[]) - sum(lineItems)
+  }
 
   const [form, setForm] = useState({
     docNumber: editDoc?.docNumber || '',
@@ -2042,13 +2051,13 @@ function CreateDocumentModal({
                                 updateLine(li.id, 'qty', Math.min(v, max))
                               }}
                             />
-                            {li._stockQty !== undefined && (
+                            {li._stockQty !== undefined && (() => { const sh = liveShift(lineSku(li)); const live = li._stockQty + sh; return (
                               <div className="flex items-center justify-end gap-1.5 mt-0.5 text-xs whitespace-nowrap">
                                 <span
-                                  className={li._stockQty < 0 || (!isQuote && enforceStockLimit && li.qty >= li._stockQty) ? 'text-red-500 font-medium' : 'text-gray-500'}
-                                  title={!isQuote && docDeducted ? 'Stock on hand after this document' : 'Stock on hand'}
+                                  className={live < 0 || (!isQuote && enforceStockLimit && li.qty >= li._stockQty) ? 'text-red-500 font-medium' : sh ? 'text-amber-700 font-semibold' : 'text-gray-500'}
+                                  title={sh ? `Saved ${li._stockQty} — ${sh > 0 ? sh + ' go back' : -sh + ' come off'} on Save` : !isQuote && docDeducted ? 'Stock on hand after this document' : 'Stock on hand'}
                                 >
-                                  In stock {li._stockQty}
+                                  In stock {live}{sh ? ' after Save' : ''}
                                 </span>
                                 {lineSku(li) && (
                                   <button
@@ -2061,7 +2070,7 @@ function CreateDocumentModal({
                                   </button>
                                 )}
                               </div>
-                            )}
+                            ) })()}
                           </td>
                           <td className="px-2 py-1"><input type="number" min={0} step={0.01} className="w-full px-2 py-1.5 text-sm text-right rounded focus:outline-none focus:bg-blue-50" value={li.unitPrice} onChange={(e) => updateLine(li.id, 'unitPrice', Number(e.target.value))} /></td>
                           <td className="px-2 py-1">
@@ -2514,6 +2523,13 @@ function CreateDocumentModal({
         docRef={form.docNumber || undefined}
         pickedQty={adjustLine.pickedQty}
         docked
+        showAudit
+        pending={isQuote || !form.docNumber ? undefined : {
+          docNumber: form.docNumber,
+          type: docType === 'invoice' ? 'invoice' : 'salesorder',
+          nowQty: lineItems.reduce((a, l) => { const s = lineSku(l); return s && sameSku(s, adjustLine.sku) ? a + (Number(l.qty) || 0) : a }, 0),
+          deducted: docDeducted,
+        }}
         onClose={() => setAdjustLine(null)}
         onDone={(r) => setLineItems((prev) => prev.map((l) => { const s = lineSku(l); return s && sameSku(s, r.sku) ? { ...l, _stockQty: r.qtyAfter } : l }))}
       />
