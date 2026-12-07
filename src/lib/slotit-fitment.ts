@@ -60,8 +60,8 @@ export class Fitment {
   carTypeForSku(sku: string): FitType | null {
     const m = norm(sku).match(/^(?:SI)?CA(\d{1,3})(?![0-9])/)
     if (!m) return null
-    // A white kit (CA60Z) is a part of car 60, not a car.
-    if (/^(?:SI)?CA\d{1,3}Z/.test(norm(sku))) return null
+    // A white kit (CA60Z) is a complete car, just unpainted (user, 7 Dec 2026) — a
+    // car of its type, not a part. A body kit (CS60…) has no mechanics and stays a part.
     return this.typeByNum.get(Number(m[1])) || null
   }
 

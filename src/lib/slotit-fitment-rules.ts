@@ -105,9 +105,10 @@ export function buildFitment(catalogue: FitCatalogueRow[]): FitmentData {
     carParts[t] = carParts[t] || new Set()
     for (const g of d.groups || []) for (const s of g.skus) { carParts[t].add(norm(s)); link(s, t, g.key === 'diagram' ? 'on the car' : 'specific', g.key === 'diagram' ? `slot.it diagram ${code}` : `Catalogue p66-69`) }
   }
-  // 3. Slot.it code convention from the table: CSnn… / CAnnZ = car nn
+  // 3. Slot.it code convention from the table: CSnn… (body kits / body parts) = car nn.
+  //    White kits (CAnnZ) are complete unpainted cars — linked as "Car of this type" below.
   for (const [k, o] of ours) {
-    const m = k.match(/^CS(\d{2})/) || k.match(/^CA(\d{2,3})Z/)
+    const m = k.match(/^CS(\d{2})/)
     if (m && typeByNum[Number(m[1])]) link(o.sku, typeByNum[Number(m[1])], 'specific', 'Catalogue p66-69 (CS/CA code = car number)')
   }
 
