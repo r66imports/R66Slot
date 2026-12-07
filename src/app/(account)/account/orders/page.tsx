@@ -362,6 +362,12 @@ export default function OrdersPage() {
                         )}
                       </div>
                       <p className="text-sm text-gray-500 mt-0.5 truncate">{itemSummary}</p>
+                      {/* Quotes: ETA as posted on the Pre-Order Dashboard */}
+                      {entry.eta && entry.status !== 'archived' && (
+                        <div className="mt-1">
+                          <span className="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full font-medium">ETA: {entry.eta}</span>
+                        </div>
+                      )}
                       <p className="text-xs text-gray-400 mt-0.5">
                         {new Date(entry.date).toLocaleDateString('en-ZA', { day: '2-digit', month: 'short', year: 'numeric' })}
                       </p>
@@ -385,6 +391,12 @@ export default function OrdersPage() {
                       {!isInvoice && canView && entry.status !== 'archived' && (entry.amountPaid ?? 0) > 0.005 && (
                         <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-green-100 text-green-700">
                           ✓ Deposit Paid {fmt(entry.amountPaid ?? 0)}
+                        </span>
+                      )}
+                      {/* Part-paid deposit: Deposit Owed, only above R100 (same rule as the admin Orders list) */}
+                      {!isInvoice && canView && entry.status !== 'archived' && entry.status !== 'paid' && (entry.depositOwed ?? 0) > 0 && (
+                        <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700">
+                          Deposit Owed {fmt(entry.depositOwed ?? 0)}
                         </span>
                       )}
                       {!isInvoice && canView && entry.status !== 'archived' && entry.preOrderDeposit && (entry.amountPaid ?? 0) <= 0.005 && (entry.depositRequired ?? 0) > 0.005 && (

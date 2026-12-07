@@ -1,4 +1,5 @@
 import { blobRead } from '@/lib/blob-storage'
+import { DEPOSIT_SHORTFALL_TOLERANCE } from '@/lib/payment-math'
 
 export interface AccountItem {
   sku: string
@@ -22,6 +23,10 @@ export interface AccountEntry {
   preOrderDeposit?: boolean
   /** Deposit required on a Pre Order Deposit document, from its CURRENT total (as the document PDF shows it). */
   depositRequired?: number
+  /** Still owed against depositRequired when part-paid — only above R100 (DEPOSIT_SHORTFALL_TOLERANCE). */
+  depositOwed?: number
+  /** ETA(s) posted on the Pre-Order Dashboard for items linked to this document. */
+  eta?: string
   items: AccountItem[]
 }
 
@@ -32,11 +37,12 @@ export interface AccountEntry {
 export async function buildAccountEntries(customerId: string | undefined, email: string): Promise<AccountEntry[]> {
   const customerEmail = email.toLowerCase()
   const decoded = { id: customerId }
-  const [preorders, checkoutOrders, backorders, documents] = await Promise.all([
+  const [preorders, checkoutOrders, backorders, documents, dashboardItems] = await Promise.all([
     blobRead<any[]>('data/preorder-list.json', []),
     blobRead<any[]>('data/checkout-orders.json', []),
     blobRead<any[]>('data/backorders.json', []),
     blobRead<any[]>('data/order-documents.json', []),
+    blobRead<any[]>('data/preorder-dashboard.json', []),
   ])
 
   // Blank id / email never match — otherwise a token missing one would match every record missing it.
@@ -103,6 +109,19 @@ export async function buildAccountEntries(customerId: string | undefined, email:
       const disc = d.discountPct ? sub * (d.discountPct / 100) : 0
       const ship = Number(d.shippingCost || 0)
       const total = sub - disc + ship
+      const depositRequired = !d.preOrderDeposit ? 0
+        : Number(d.depositPct || 0) > 0 ? Math.round(total * Number(d.depositPct) / 100 * 100) / 100
+        : Number(d.depositPaid || 0)
+      const paid = Number(d.amountPaid || 0)
+      const short = Math.round((depositRequired - paid) * 100) / 100
+      // ETA as posted on the Pre-Order Dashboard for every dashboard item linked to this document
+      const etas = Array.from(new Set(
+        (Array.isArray(dashboardItems) ? dashboardItems : [])
+          .filter((item: any) => (item.customers || []).some((c: any) =>
+            (c.linkedDocId && c.linkedDocId === d.id) || (c.linkedDocNumber && c.linkedDocNumber === d.docNumber)))
+          .map((item: any) => String(item.eta || '').trim())
+          .filter(Boolean)
+      ))
       return {
         id: d.id,
         ref: d.docNumber || d.id?.slice(-8).toUpperCase(),
@@ -115,9 +134,9 @@ export async function buildAccountEntries(customerId: string | undefined, email:
         discountPct: Number(d.discountPct || 0),
         shippingCost: Number(d.shippingCost || 0),
         preOrderDeposit: !!d.preOrderDeposit,
-        depositRequired: !d.preOrderDeposit ? 0
-          : Number(d.depositPct || 0) > 0 ? Math.round(total * Number(d.depositPct) / 100 * 100) / 100
-          : Number(d.depositPaid || 0),
+        depositRequired,
+        depositOwed: d.preOrderDeposit && paid > 0 && short > DEPOSIT_SHORTFALL_TOLERANCE ? short : 0,
+        eta: etas.join(', '),
         items: (d.lineItems || []).map((i: any) => ({
           sku: i.sku || '',
           description: i.description || '',
