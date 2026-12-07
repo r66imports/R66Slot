@@ -15,6 +15,7 @@ import {
 import { normalizeNsrSku } from '@/lib/nsr-sku'
 import {
   calcEstRetailZAR,
+  itemAccount,
   isNsrSupplier,
   vatPctFor,
   calcLandedZAR,
@@ -33,8 +34,8 @@ interface Props {
   brands: string[]
   /** Live rates by currency code, so the estimate follows a currency override. */
   rates: Record<string, number>
-  /** The supplier's costing account — the Spare Parts calculator's percentages. */
-  account: CostingAccount
+  /** Costing accounts — itemAccount picks JDM or R66 per row (Livery Cars / White Kits / over R1 000 → JDM). */
+  accounts: CostingAccount[]
   onClose: () => void
   onImported: (added: number, updated: number, removed: number) => void
 }
@@ -62,7 +63,7 @@ export default function CatalogueImportModal({
   supplierCurrency,
   brands,
   rates,
-  account,
+  accounts,
   onClose,
   onImported,
 }: Props) {
@@ -530,7 +531,7 @@ export default function CatalogueImportModal({
               )}
 
               <p className="text-xs text-gray-500">
-                Est. Retail is worked out by the Spare Parts calculator ({account.name}) at the
+                Est. Retail is worked out by the Spare Parts calculator (over R1 000 on JDM Garage, no VAT; R1 000 or less on Route 66 Imports, 15% VAT) at the
                 live {currency} rate. It is shown for review only — it is never stored, and it
                 keeps moving with the rate after import (Rule 63).
               </p>
@@ -558,6 +559,9 @@ export default function CatalogueImportModal({
                       // Rule 65: a ZAR supplier is local, so the import
                       // percentages are never applied and the estimate comes
                       // from Inventory instead — which this sheet cannot know.
+                      // Account per item (itemAccount): over R1 000 → JDM, else R66. An
+                      // imported sheet carries no Item Category, so only the R1 000 test applies.
+                      const account = itemAccount(accounts, r.wholesalePrice, rate || 0, undefined, supplierName)
                       const estimate =
                         isLocal || !rate || r.wholesalePrice <= 0
                           ? 0

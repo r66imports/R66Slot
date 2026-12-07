@@ -1,8 +1,8 @@
 import { blobRead } from '@/lib/blob-storage'
 import { db } from '@/lib/db'
 import {
-  accountById,
   calcEstRetailZAR,
+  itemAccount,
   compareSku,
   DEFAULT_COSTING_ACCOUNTS,
   isLocalSupplierCurrency,
@@ -383,9 +383,14 @@ export async function getMergedItems(opts: {
     }
 
     const supplier = resolveSupplier(ctx, item.brand, item.supplierId, item.supplierName)
-    const account = accountById(ctx.accounts, supplier?.defaultAccount)
     const currency = (item.currency || supplier?.preferredCurrency || 'EUR').toUpperCase()
     const rate = rateFor(ctx.rateData.rates, currency)
+    // Account per item: Livery Cars / White Kits / over R1 000 → JDM, else R66 (itemAccount).
+    const account = itemAccount(
+      ctx.accounts, item.wholesalePrice, rate,
+      [item.category || '', ...(estCtx.categoryBySku.get(sku) || [])],
+      supplier?.name || item.supplierName
+    )
     // Local suppliers skip the calculator and keep the retail we already sell
     // at; a local SKU we have never stocked reads "On request" (Rule 65).
     const calculated = isLocalSupplierCurrency(currency)

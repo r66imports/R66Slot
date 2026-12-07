@@ -1,6 +1,7 @@
 import { blobRead } from '@/lib/blob-storage'
 import { getRates, rateFor } from '@/lib/exchange-rates'
-import { accountById, calcEstRetailZAR, DEFAULT_COSTING_ACCOUNTS } from '@/lib/preorder-pricing'
+import { calcEstRetailZAR, DEFAULT_COSTING_ACCOUNTS, itemAccount } from '@/lib/preorder-pricing'
+import { db } from '@/lib/db'
 import type { CostingAccount } from '@/types/supplier-preorder'
 import type { SupplierContact } from '@/app/api/admin/supplier-contacts/route'
 import type { PricelistEntry } from '@/app/api/admin/inventory-pricelists/route'
@@ -55,6 +56,8 @@ export interface EstimateContext {
   suppliers: SupplierContact[]
   supplierById: Map<string, SupplierContact>
   accounts: CostingAccount[]
+  /** Item Categories per SKU (Inventory + Supplier Catalogue) — picks the costing account. */
+  categoryBySku: Map<string, string[]>
   rates: Record<string, number>
   rateFetchedAt: string
 }
@@ -66,11 +69,12 @@ const upper = (s: string) => (s || '').trim().toUpperCase()
  * one set of reads rather than one per row.
  */
 export async function loadEstimateContext(): Promise<EstimateContext> {
-  const [pricelists, suppliers, savedAccounts, rateData] = await Promise.all([
+  const [pricelists, suppliers, savedAccounts, rateData, categoryBySku] = await Promise.all([
     blobRead<PricelistEntry[]>('data/inventory-pricelists.json', []),
     blobRead<SupplierContact[]>('data/supplier-contacts.json', []),
     blobRead<CostingAccount[]>('data/costing-accounts.json', []),
     getRates(),
+    loadCategoryBySku(),
   ])
 
   const supplierById = new Map(suppliers.map((s) => [s.id, s]))
@@ -96,6 +100,7 @@ export async function loadEstimateContext(): Promise<EstimateContext> {
     suppliers,
     supplierById,
     accounts: savedAccounts.length > 0 ? savedAccounts : DEFAULT_COSTING_ACCOUNTS,
+    categoryBySku,
     rates: rateData.rates,
     rateFetchedAt: rateData.fetchedAt,
   }
@@ -114,6 +119,8 @@ export function estimateFor(
     preOrderPrice?: number | string | null
     costPerItem?: number | string | null
     supplier?: string | null
+    /** The item's Item Categories when the caller has them; otherwise looked up by SKU. */
+    categories?: string[] | string | null
   }
 ): PreOrderEstimate {
   const sku = upper(product.sku || '')
@@ -124,10 +131,12 @@ export function estimateFor(
   const supplier =
     (entry ? ctx.supplierById.get(entry.supplierId) : undefined) ||
     ctx.suppliers.find((s) => s.name?.toLowerCase() === (product.supplier || '').toLowerCase())
-  const account = accountById(ctx.accounts, supplier?.defaultAccount)
   const currency = entry?.currency || (supplier?.preferredCurrency || '').toUpperCase()
   const rate = rateFor(ctx.rates, currency)
   const wholesale = entry?.wholesalePrice || 0
+  // Account per ITEM, not per supplier: Livery Cars / White Kits / over R1 000 → JDM (itemAccount).
+  const own = Array.isArray(product.categories) ? product.categories.filter(Boolean) : product.categories ? [product.categories] : []
+  const account = itemAccount(ctx.accounts, wholesale, rate, own.length ? own : ctx.categoryBySku.get(sku), supplier?.name || product.supplier)
 
   const base = {
     sku,
@@ -176,4 +185,29 @@ export async function estimateMany<
     estimates.set(sku, estimateFor(ctx, p))
   }
   return { estimates, ctx }
+}
+
+/**
+ * Item Categories per SKU, for choosing the costing account (itemAccount): the
+ * product's own item_categories plus the Supplier Catalogue row's category (which
+ * covers catalogue-only SKUs). One read of each, so 4 000 SKUs stay cheap.
+ */
+export async function loadCategoryBySku(): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>()
+  const add = (sku: string, cats: unknown) => {
+    const k = upper(sku)
+    if (!k) return
+    const list = (Array.isArray(cats) ? cats : cats ? [cats] : []).map((c) => String(c || '').trim()).filter(Boolean)
+    if (list.length) out.set(k, [...new Set([...(out.get(k) || []), ...list])])
+  }
+  const [catalogue, rows] = await Promise.all([
+    blobRead<{ sku: string; category?: string }[]>('data/supplier-catalogue.json', []),
+    db
+      .query(`SELECT sku, item_categories FROM products WHERE status != 'archived'`)
+      .then((r) => r.rows as { sku: string; item_categories: unknown }[])
+      .catch(() => [] as { sku: string; item_categories: unknown }[]),
+  ])
+  for (const r of rows) add(r.sku, r.item_categories)
+  for (const c of Array.isArray(catalogue) ? catalogue : []) add(c.sku, c.category)
+  return out
 }

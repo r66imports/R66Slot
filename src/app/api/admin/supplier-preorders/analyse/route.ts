@@ -4,7 +4,7 @@ import { getRates, rateFor } from '@/lib/exchange-rates'
 import { findBySkus, getSkuInfo } from '@/lib/supplier-catalogue'
 import { db } from '@/lib/db'
 import {
-  accountById,
+  itemAccount,
   calcEstRetailZAR,
   calcLandedZAR,
   DEFAULT_COSTING_ACCOUNTS,
@@ -14,6 +14,7 @@ import {
 import type { CostingAccount, SupplierPreOrder, SupplierPreOrderStatus } from '@/types/supplier-preorder'
 import type { SupplierContact } from '@/app/api/admin/supplier-contacts/route'
 import { lineSku } from '@/lib/line-sku'
+import { loadCategoryBySku } from '@/lib/preorder-estimate'
 import { MOQ_KEY, readMoqs, moqFor, type MoqRule } from '@/lib/supplier-moq'
 
 /**
@@ -107,7 +108,7 @@ export async function POST(request: Request) {
     )
     const useSales = source === 'sales' || source === 'combined'
 
-    const [all, moqs, rateData, contacts, savedAccounts, docs] = await Promise.all([
+    const [all, moqs, rateData, contacts, savedAccounts, docs, categoryBySku] = await Promise.all([
       blobRead<SupplierPreOrder[]>(PREORDERS_KEY, []),
       readMoqs(),
       getRates(),
@@ -115,6 +116,7 @@ export async function POST(request: Request) {
       blobRead<CostingAccount[]>('data/costing-accounts.json', []),
       // Read for every source — all-time sales also rank the top-up suggestions.
       blobRead<any[]>(DOCS_KEY, []),
+      loadCategoryBySku(),
     ])
     const accounts = savedAccounts.length > 0 ? savedAccounts : DEFAULT_COSTING_ACCOUNTS
 
@@ -124,10 +126,10 @@ export async function POST(request: Request) {
      * + customs + handling), est. retail adds markup and VAT. A local (ZAR)
      * supplier has no import costs, so landed is the wholesale itself.
      */
-    const economics = (wholesale: number, currency: string, supplierId: string, supplierName: string) => {
-      const contact = (contacts || []).find((c) => c.id === supplierId)
-      const account = accountById(accounts, contact?.defaultAccount)
+    const economics = (wholesale: number, currency: string, sku: string, supplierName: string) => {
       const rate = rateFor(rateData.rates, currency)
+      // Account per item (itemAccount): Livery Cars / White Kits / over R1 000 → JDM, else R66.
+      const account = itemAccount(accounts, wholesale, rate, categoryBySku.get(up(sku)), supplierName)
       const local = isLocalSupplierCurrency(currency)
       return {
         landedZAR: r2(local ? wholesale : calcLandedZAR(wholesale, rate, account)),
@@ -373,7 +375,7 @@ export async function POST(request: Request) {
           const currency = d.wholesale ? d.currency : up(m?.currency || d.currency)
           const inStock = Math.max(0, inf?.qtyAvailable || 0)
           return {
-            ...economics(wholesale, currency, g.supplierId, g.supplierName),
+            ...economics(wholesale, currency, d.sku, g.supplierName),
             retailZAR: inf?.retailZAR || m?.retailZAR || 0,
             sku: d.sku,
             brand: d.brand || m?.brand || '',
@@ -400,7 +402,7 @@ export async function POST(request: Request) {
           .map((sku) => merged.get(sku))
           .filter((m): m is NonNullable<typeof m> => !!m && m.wholesalePrice > 0)
           .map((m) => ({
-            ...economics(m.wholesalePrice, up(m.currency), g.supplierId, g.supplierName),
+            ...economics(m.wholesalePrice, up(m.currency), m.sku, g.supplierName),
             sku: m.sku,
             brand: m.brand,
             description: m.description,

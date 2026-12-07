@@ -1179,7 +1179,7 @@ export default function SupplierPreOrdersAdminPage() {
                             {account && (
                               <span className="ml-2">
                                 · {account.shippingPct + account.customsPct + account.handlingPct}%
-                                landed · {account.markupPct}% markup · {account.vatPct}% VAT
+                                landed · {account.markupPct}% markup · VAT per item: 15% up to R1 000, none above or on Livery Cars / White Kits
                               </span>
                             )}
                           </div>

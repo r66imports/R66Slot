@@ -3,8 +3,9 @@ import { cookies } from 'next/headers'
 import jwt from 'jsonwebtoken'
 import { blobRead, blobAppendArrayItems } from '@/lib/blob-storage'
 import { getRates, rateFor } from '@/lib/exchange-rates'
+import { loadCategoryBySku } from '@/lib/preorder-estimate'
 import {
-  accountById,
+  itemAccount,
   clientQuoteZAR,
   calcEstRetailZAR,
   isLocalSupplierCurrency,
@@ -47,10 +48,11 @@ export async function GET(_request: NextRequest) {
   const email = decoded.email?.toLowerCase()
 
   try {
-    const [all, savedAccounts, rateData] = await Promise.all([
+    const [all, savedAccounts, rateData, categoryBySku] = await Promise.all([
       blobRead<SupplierPreOrder[]>(KEY, []),
       blobRead<CostingAccount[]>('data/costing-accounts.json', []),
       getRates(),
+      loadCategoryBySku(),
     ])
     const accounts = savedAccounts.length > 0 ? savedAccounts : DEFAULT_COSTING_ACCOUNTS
 
@@ -70,10 +72,11 @@ export async function GET(_request: NextRequest) {
 
     // Strip wholesale prices and re-price unlocked lines on the way out.
     const safe = mine.map((o) => {
-      const account = accountById(accounts, o.account)
       const rate = rateFor(rateData.rates, o.currency)
       const lines = o.lines.map((l) => {
         const inf = info[l.sku.trim().toUpperCase()]
+        // Account per line (item), not per order — itemAccount (Livery Cars / White Kits / > R1 000 → JDM).
+        const account = itemAccount(accounts, l.wholesalePrice, rate, categoryBySku.get(l.sku.trim().toUpperCase()), o.supplierName)
         const est = Math.round(lineEstRetailZAR(l, rate, account, o.supplierName) * 100) / 100
         const retail = inf?.retailZAR || 0
         // A line the Worksheet has locked keeps its locked price and is never
@@ -141,12 +144,13 @@ export async function POST(request: NextRequest) {
 
     // Resolve every submitted SKU against Inventory + the wholesale catalogue in
     // one pass. Prices are recomputed here; whatever the browser sent is ignored.
-    const [matches, suppliers, savedAccounts, existing, rateData] = await Promise.all([
+    const [matches, suppliers, savedAccounts, existing, rateData, categoryBySku] = await Promise.all([
       findBySkus(usable.map((l) => String(l.sku || ''))),
       blobRead<SupplierContact[]>('data/supplier-contacts.json', []),
       blobRead<CostingAccount[]>('data/costing-accounts.json', []),
       blobRead<SupplierPreOrder[]>(KEY, []),
       getRates(),
+      loadCategoryBySku(),
     ])
     const accounts = savedAccounts.length > 0 ? savedAccounts : DEFAULT_COSTING_ACCOUNTS
     const supplierById = new Map(suppliers.map((s) => [s.id, s]))
@@ -168,9 +172,10 @@ export async function POST(request: NextRequest) {
         supplierByBrand.get(brand.toLowerCase())
       const supplierId = match?.supplierId || supplier?.id || ''
       const currency = (match?.currency || supplier?.preferredCurrency || 'EUR').toUpperCase()
-      const account = accountById(accounts, supplier?.defaultAccount)
       const rate = rateFor(rateData.rates, currency)
       const wholesale = match?.wholesalePrice || 0
+      // Account per item (itemAccount): Livery Cars / White Kits / over R1 000 → JDM, else R66.
+      const account = itemAccount(accounts, wholesale, rate, categoryBySku.get(sku), supplier?.name || match?.supplierName)
 
       // A wholesale price prices through the calculator; an Inventory item with
       // none — or any local supplier, who incurred no shipping or customs —

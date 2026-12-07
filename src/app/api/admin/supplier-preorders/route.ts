@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server'
 import { blobRead, blobWrite, blobReplaceArrayItem } from '@/lib/blob-storage'
 import { getRates, rateFor } from '@/lib/exchange-rates'
+import { loadCategoryBySku } from '@/lib/preorder-estimate'
 import {
-  accountById,
+  itemAccount,
   clientQuoteZAR,
   lineEstRetailZAR,
   DEFAULT_COSTING_ACCOUNTS,
@@ -36,10 +37,11 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status') || 'open'
 
-    const [all, savedAccounts, rateData] = await Promise.all([
+    const [all, savedAccounts, rateData, categoryBySku] = await Promise.all([
       blobRead<SupplierPreOrder[]>(KEY, []),
       blobRead<CostingAccount[]>('data/costing-accounts.json', []),
       getRates(),
+      loadCategoryBySku(),
     ])
     const accounts = savedAccounts.length > 0 ? savedAccounts : DEFAULT_COSTING_ACCOUNTS
 
@@ -69,10 +71,11 @@ export async function GET(request: Request) {
     // rule the client route applies — stock on hand quotes the shelf price,
     // everything else the floating estimate — or the two disagree on money.
     const priced = orders.map((o) => {
-      const account = accountById(accounts, o.account)
       const rate = rateFor(rateData.rates, o.currency)
       const lines = o.lines.map((l) => {
         const inf = skuInfo[l.sku.trim().toUpperCase()]
+        // Same per-item account as the client route (itemAccount), so both show one price.
+        const account = itemAccount(accounts, l.wholesalePrice, rate, categoryBySku.get(l.sku.trim().toUpperCase()), o.supplierName)
         const est = Math.round(lineEstRetailZAR(l, rate, account, o.supplierName) * 100) / 100
         const quote = l.priceLocked
           ? { amount: est, basis: 'estimate' as const }

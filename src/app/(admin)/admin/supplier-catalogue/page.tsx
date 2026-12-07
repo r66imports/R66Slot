@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   compareSku,
   formatZAR,
-  accountById,
+  itemAccount,
   calcEstRetailZAR,
   isLocalSupplierCurrency,
   isNsrSupplier,
@@ -168,7 +168,6 @@ export default function SupplierCataloguePage() {
   }, [selectedId, loadCatalogue])
 
   const currency = (supplier?.preferredCurrency || 'EUR').toUpperCase()
-  const account = accountById(accounts, supplier?.defaultAccount)
   const rate = currency === 'ZAR' ? 1 : rates[currency] || 0
 
   const saveSupplier = async (patch: Partial<Supplier>) => {
@@ -258,16 +257,14 @@ export default function SupplierCataloguePage() {
 
   /** Est. Retail for one row, in ZAR — the figure the client is quoted. */
   const retailOf = useCallback(
-    (i: SupplierCatalogueItem) =>
-      isLocalSupplierCurrency(i.currency)
-        ? 0
-        : calcEstRetailZAR(
-            i.wholesalePrice,
-            i.currency === currency ? rate : rates[i.currency] || 0,
-            account,
-            supplier?.name || i.supplierName
-          ),
-    [currency, rate, rates, account, supplier]
+    (i: SupplierCatalogueItem) => {
+      if (isLocalSupplierCurrency(i.currency)) return 0
+      const r = i.currency === currency ? rate : rates[i.currency] || 0
+      // Account per item (itemAccount): Livery Cars / White Kits / over R1 000 → JDM, else R66.
+      const acct = itemAccount(accounts, i.wholesalePrice, r, i.category, supplier?.name || i.supplierName)
+      return calcEstRetailZAR(i.wholesalePrice, r, acct, supplier?.name || i.supplierName)
+    },
+    [currency, rate, rates, accounts, supplier]
   )
 
   /** Brand → SKU is the default; ties fall back to it so nothing looks random. */
@@ -764,7 +761,7 @@ export default function SupplierCataloguePage() {
                 <td className="py-2 pr-3 text-right text-gray-500">
                   {isLocalSupplierCurrency(currency)
                     ? 'From Inventory'
-                    : formatZAR(calcEstRetailZAR(draft.wholesalePrice, rate, account, supplier?.name))}
+                    : formatZAR(retailOf({ ...draft, currency, supplierName: supplier?.name || '' } as SupplierCatalogueItem))}
                 </td>
                 <td></td>
                 <td className="py-2 text-right">
@@ -855,14 +852,7 @@ export default function SupplierCataloguePage() {
                         From Inventory
                       </span>
                     ) : (
-                      formatZAR(
-                        calcEstRetailZAR(
-                          item.wholesalePrice,
-                          item.currency === currency ? rate : rates[item.currency] || 0,
-                          account,
-                          supplier?.name || item.supplierName
-                        )
-                      )
+                      formatZAR(retailOf(item))
                     )}
                   </td>
                   <td className="py-2 pr-3 text-center">
@@ -905,7 +895,7 @@ export default function SupplierCataloguePage() {
           supplierCurrency={currency}
           brands={supplier.brands || []}
           rates={rates}
-          account={account}
+          accounts={accounts}
           onClose={() => setShowImport(false)}
           onImported={(added, updated, removed) => {
             setShowImport(false)

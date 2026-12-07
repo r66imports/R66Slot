@@ -169,6 +169,38 @@ export function calcEstRetailZAR(
 }
 
 /**
+ * WHICH ACCOUNT COSTS AN ITEM (user rule, 7 Dec 2026 — "cut down on large VAT costings"):
+ *   - Livery Cars and White Kits → JDM Garage (no VAT), always.
+ *   - Anything retailing over R1 000 → JDM Garage (no VAT).
+ *   - Everything else (spares, small items, R1 000 or less) → Route 66 Imports (15% VAT).
+ * The R1 000 test is on the VAT-inclusive Route 66 Imports price. Chosen per ITEM,
+ * never per supplier — the supplier's defaultAccount no longer decides it.
+ * NSR keeps its own VAT band inside vatPctFor (Rule 68).
+ */
+export const JDM_ABOVE_ZAR = 1000
+const NO_VAT_CATEGORY = /^(livery\s*cars?|white\s*kits?)$/i
+
+/** True when any of the item's categories is Livery Cars / White Kits (either spelling). */
+export function isNoVatCategory(categories: string | string[] | null | undefined): boolean {
+  const list = Array.isArray(categories) ? categories : categories ? [categories] : []
+  return list.some((c) => NO_VAT_CATEGORY.test(String(c || '').trim()))
+}
+
+export function itemAccount(
+  accounts: CostingAccount[],
+  wholesale: number,
+  exRate: number,
+  categories: string | string[] | null | undefined,
+  supplierName?: string | null
+): CostingAccount {
+  const jdm = accountById(accounts, 'JDM')
+  if (isNoVatCategory(categories)) return jdm
+  const r66 = accounts.find((a) => a.id === 'R66')
+  if (!r66) return jdm
+  return calcEstRetailZAR(wholesale, exRate, r66, supplierName) > JDM_ABOVE_ZAR ? jdm : r66
+}
+
+/**
  * Per-unit estimate for a saved line. A line the Worksheet has already finalised
  * keeps its locked price — the live rate must not move a price we have committed
  * to. Everything else re-prices against the current rate on every read.
