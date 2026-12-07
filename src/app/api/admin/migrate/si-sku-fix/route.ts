@@ -48,6 +48,16 @@ function rewrite(node: any, map: Map<string, string>, hits: string[], where: str
   for (const [k, v] of Object.entries(node)) out[k] = rewrite(v, map, hits, where)
   const sku = typeof out.sku === 'string' ? out.sku.trim().toUpperCase() : ''
   const to = sku ? map.get(sku) : undefined
+  // Older document lines carry no sku field — the SKU is only the leading
+  // "SKU – Title" token of the description (Line-item SKU rule).
+  if (!sku && typeof out.description === 'string' && ('qty' in out || 'unitPrice' in out)) {
+    const m = out.description.match(/^\s*(\S+)(\s+[–—-]\s)/)
+    const dTo = m ? map.get(m[1].toUpperCase()) : undefined
+    if (m && dTo) {
+      hits.push(`${where}: ${m[1]} → ${dTo} (description)`)
+      out.description = dTo + out.description.slice(out.description.indexOf(m[1]) + m[1].length)
+    }
+  }
   if (to) {
     hits.push(`${where}: ${out.sku} → ${to}`)
     out.sku = to
