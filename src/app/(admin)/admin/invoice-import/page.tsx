@@ -9,6 +9,7 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useAnchoredMenu } from '@/hooks/use-anchored-menu'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { dropSiPrefix } from '@/lib/slotit-sku'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -618,6 +619,11 @@ function parseSlotCarSupplyPdf(
   // ("… Offset HARD -"). Trim it only once the wrapped rows have been folded in, or the
   // dash between the first half of the name and the second is lost with it.
   for (const it of items) it.description = it.description.replace(/[\s\-–]+$/, '').trim()
+
+  // "SI" is Slotcar Supply's own prefix for Slot.it: SICA60B-EDD is CA60B. Store the
+  // plain code so the line matches Inventory and the catalogue. Done after the wrapped
+  // code rows are folded in, so a split code is whole first.
+  for (const it of items) it.sku = dropSiPrefix(it.sku)
 
   // The coupon is taken once, off the sub-total, while every line prints at list. Spread it
   // back so Wholesale is what was actually paid — Rule 12 writes this figure straight to the

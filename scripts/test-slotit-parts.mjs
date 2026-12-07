@@ -3,6 +3,7 @@
 // edit one to match the code.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { plainSlotItSku, dropSiPrefix } from '../src/lib/slotit-sku.ts'
 import {
   parseCarSku, isSlotItCar, carsForSku, carsUsingPart, partGroupsFor,
 } from '../src/lib/slotit-parts-match.ts'
@@ -89,5 +90,15 @@ eq(page.diagrams.length, 1, 'duplicate tab render dropped')
 eq(page.diagrams[0].kind, 'chassis', 'kind from filename')
 eq(page.diagrams[0].pins.map((p) => [p.top, p.left, p.label]), [[78.2, 37.92, 'PA44'], [10, 20, 'CS15t']], 'pins incl. text-only and non-pulse')
 eq(parseSlotItCarPage('<p>no diagrams</p>', 'x', 'u'), null, 'page without diagrams')
+
+// SI = Slotcar Supply's prefix for Slot.it (user, 7 Dec 2026)
+eq(dropSiPrefix('SICA60B-EDD'), 'CA60B', 'SI car + -EDD')
+eq(dropSiPrefix('SICA14F-EDD'), 'CA14F', 'SI car + -EDD (2)')
+eq(dropSiPrefix('SIPT1209'), 'PT1209', 'SI part')
+eq(dropSiPrefix('sich74'), 'CH74', 'lower case')
+eq(dropSiPrefix('CA60B'), 'CA60B', 'already plain')
+eq(dropSiPrefix('NSR-3041'), 'NSR-3041', 'other brand untouched')
+eq(dropSiPrefix('SIGMA12'), 'SIGMA12', 'SI word that is not a Slot.it family')
+eq(plainSlotItSku('SI'), null, 'bare SI')
 
 console.log(`slotit-parts: ${n} checks passed`)

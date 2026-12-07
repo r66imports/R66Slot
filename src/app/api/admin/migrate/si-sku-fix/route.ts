@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { blobRead, blobWrite } from '@/lib/blob-storage'
+import { plainSlotItSku as plainOf } from '@/lib/slotit-sku'
 
 /**
  * Merge Slotcar Supply "SI" SKUs into the plain Slot.it code (user, 7 Dec 2026):
@@ -21,13 +22,6 @@ import { blobRead, blobWrite } from '@/lib/blob-storage'
  * otherwise that SKU is skipped and reported.
  */
 
-const SLOTIT_FAMILY = /^(CA|CH|CS|PA|PI|PS|PT|GS|GA|GI|GO|GM|W|SP|KK|MN|MX|TL|SCP|CN)\d/
-function plainOf(sku: string): string | null {
-  const s = String(sku || '').trim().toUpperCase()
-  const m = s.match(/^SI([A-Z]{1,3}\d[A-Z0-9]*)(?:-EDD)?$/)
-  if (!m || !SLOTIT_FAMILY.test(m[1])) return null
-  return m[1]
-}
 
 const BLOBS = [
   'data/order-documents.json',
