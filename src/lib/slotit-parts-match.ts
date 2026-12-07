@@ -11,15 +11,17 @@
  * them under plain node. The data is passed in.
  */
 
+// Labels are the site's own Item Categories (user, 7 Dec 2026) — the category these
+// parts are filed under in the Supplier Catalogue. Never invent a label here.
 export const PART_GROUPS = [
   { key: 'chassis', label: 'Chassis' },
-  { key: 'spareParts', label: 'Spare parts' },
-  { key: 'bodyKit', label: 'Body kit' },
-  { key: 'transparent', label: 'Transparent parts' },
-  { key: 'cockpitPolycarbonate', label: 'Cockpit (polycarbonate)' },
-  { key: 'cockpitPlastic', label: 'Cockpit (plastic)' },
-  { key: 'wheelInserts', label: 'Wheel inserts' },
-  { key: 'whiteKit', label: 'White kit' },
+  { key: 'spareParts', label: 'Body Parts' },
+  { key: 'bodyKit', label: 'Body Kits' },
+  { key: 'transparent', label: 'Body Parts' },
+  { key: 'cockpitPolycarbonate', label: 'Body Parts' },
+  { key: 'cockpitPlastic', label: 'Body Parts' },
+  { key: 'wheelInserts', label: 'Wheels' },
+  { key: 'whiteKit', label: 'White Kits' },
 ] as const
 
 export type PartGroupKey = (typeof PART_GROUPS)[number]['key']
