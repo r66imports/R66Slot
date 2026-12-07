@@ -10,7 +10,7 @@ import StockAdjustModal from '@/components/admin/StockAdjustModal'
 import { useAnchoredMenu } from '@/hooks/use-anchored-menu'
 import {
   settledAmount, balanceDue as calcBalanceDue, overpaymentFor,
-  depositAsSettled, paymentWarnings, documentTotal,
+  depositAsSettled, paymentWarnings, documentTotal, depositShortfall,
 } from '@/lib/payment-math'
 import { tagPaymentsFromQuote, mergeQuoteRefs, quoteDepositNote } from '@/lib/quote-merge'
 import { useAdminAuth } from '@/lib/admin-auth-context'
@@ -4763,6 +4763,8 @@ function OrdersPageInner() {
       const partiallyPaid = d.type === 'invoice' && paid > 0 && bal > 0.005 && d.status !== 'paid'
       if (paid > 0 && !partiallyPaid && d.status !== 'paid') {
         acc.paid += paid
+        // Part-paid deposit: shortfall above R100 against the requested deposit is still due
+        acc.due += depositShortfall(d as any)
       } else if (paid === 0 && (d as any).preOrderDeposit && ((d as any).depositPaid || 0) > 0.005) {
         acc.due += (d as any).depositPaid
       }
@@ -5734,6 +5736,10 @@ function OrdersPageInner() {
                           {/* Pre Order Deposit quotes: show the deposit due/received even before a formal Record Payment */}
                           {(doc as any).preOrderDeposit && amtPaid === 0 && ((doc as any).depositPaid || 0) > 0.005 && doc.status !== 'archived' && (
                             <div className="text-xs text-amber-600 font-bold mt-0.5">Deposit {fmtPrice((doc as any).depositPaid)}</div>
+                          )}
+                          {/* Deposit part-paid: shortfalls of R100 or less are ignored; overpaying is fine (depositShortfall) */}
+                          {depositShortfall(doc as any) > 0 && doc.status !== 'paid' && doc.status !== 'archived' && (
+                            <div className="text-xs text-red-600 font-bold mt-0.5" title={`Deposit requested ${fmtPrice((doc as any).depositPaid || 0)}`}>Deposit Owed {fmtPrice(depositShortfall(doc as any))}</div>
                           )}
                         </td>
                         <td className="py-3 px-4 text-center">

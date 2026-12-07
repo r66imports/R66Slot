@@ -75,6 +75,26 @@ export function depositAsSettled(doc: PaymentDoc | null | undefined): number {
 }
 
 /**
+ * Shortfalls up to this many Rand on a part-paid deposit are ignored — the user only chases
+ * amounts above R100. Overpaying the deposit is fine. (Same rule as R66Emporium.)
+ */
+export const DEPOSIT_SHORTFALL_TOLERANCE = 100
+
+/**
+ * What is still owed against the REQUESTED deposit on a Pre Order Deposit document that has had
+ * money recorded. Only in deposit mode, where depositPaid is the deposit DUE. 0 when nothing is
+ * paid yet (the full deposit shows instead), when the deposit is met or overpaid, or when the
+ * gap is R100 or less.
+ */
+export function depositShortfall(doc: (PaymentDoc & { preOrderDeposit?: boolean }) | null | undefined): number {
+  if (!doc || !doc.preOrderDeposit || !doc.depositMode) return 0
+  const paid = Number(doc.amountPaid || 0)
+  if (paid <= 0) return 0
+  const short = Math.round(((doc.depositPaid || 0) - paid) * 100) / 100
+  return short > DEPOSIT_SHORTFALL_TOLERANCE ? short : 0
+}
+
+/**
  * Money considered settled against the document.
  *
  * A legacy deposit is usually folded into amountPaid once recorded as a payment, so the two
