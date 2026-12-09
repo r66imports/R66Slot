@@ -13,6 +13,8 @@ export interface DocLineItem {
   qty: number
   unitPrice: number
   discountPct?: number
+  /** Pre-Order Dashboard ETA for this car — set only on the client's copy (account documents route). */
+  eta?: string
 }
 
 export interface DocPaymentEntry {
@@ -225,7 +227,9 @@ export function generateDocHTML(data: DocViewData, template: OrderTemplate, sele
     const { sku: liSku, title: liTitle } = splitSkuTitle(li.description || '')
     const bg = i % 2 === 0 ? '#ffffff' : '#f9fafb'
     const totalColor = (li.discountPct || 0) > 0 ? ';color:#dc2626' : ''
-    const descCell = liSku ? `<span style="font-family:monospace;color:#4f46e5">${liSku}</span> – ${liTitle}` : liTitle
+    const etaText = String(li.eta || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string))
+    const etaTag = etaText ? `<div style="margin-top:2px;font-size:10px;font-weight:600;color:#1d4ed8">ETA: ${etaText}</div>` : ''
+    const descCell = (liSku ? `<span style="font-family:monospace;color:#4f46e5">${liSku}</span> – ${liTitle}` : liTitle) + etaTag
     const discTd = hasDiscounts
       ? `<td style="${TD};text-align:right;width:48px${(li.discountPct||0)>0?';color:#dc2626':';color:#9ca3af'}">${(li.discountPct||0)>0?li.discountPct+'%':'0%'}</td>`
       : ''

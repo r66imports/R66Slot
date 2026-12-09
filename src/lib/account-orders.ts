@@ -33,6 +33,19 @@ export interface AccountEntry {
   items: AccountItem[]
 }
 
+/** Pre-Order Dashboard items whose customer row links to this document. */
+export function dashboardItemsForDoc(doc: any, dashboardItems: any[]): any[] {
+  return (Array.isArray(dashboardItems) ? dashboardItems : []).filter((item: any) => (item.customers || []).some((c: any) =>
+    (c.linkedDocId && c.linkedDocId === doc.id) || (c.linkedDocNumber && c.linkedDocNumber === doc.docNumber)))
+}
+
+/** ETA for one document line — its linked dashboard item, matched by SKU (line-sku reader). '' when none. */
+export function lineEtaFrom(li: any, linkedItems: any[]): string {
+  const sku = lineSku(li)
+  const hit = sku ? linkedItems.find((item: any) => sameSku(item.sku, sku)) : undefined
+  return hit ? String(hit.eta || '').trim() : ''
+}
+
 /**
  * A client's full history (shop orders, pre-orders, bookings, quotes, SOs, invoices), newest first.
  * Shared by /api/account/orders and the emailed statement so both always show the same records.
@@ -118,15 +131,9 @@ export async function buildAccountEntries(customerId: string | undefined, email:
       const paid = Number(d.amountPaid || 0)
       const short = Math.round((depositRequired - paid) * 100) / 100
       // ETA as posted on the Pre-Order Dashboard for every dashboard item linked to this document
-      const linkedItems = (Array.isArray(dashboardItems) ? dashboardItems : []).filter((item: any) => (item.customers || []).some((c: any) =>
-        (c.linkedDocId && c.linkedDocId === d.id) || (c.linkedDocNumber && c.linkedDocNumber === d.docNumber)))
+      const linkedItems = dashboardItemsForDoc(d, dashboardItems)
       const etas = Array.from(new Set(linkedItems.map((item: any) => String(item.eta || '').trim()).filter(Boolean)))
-      // Per car: match each line to its linked dashboard item by SKU (line-sku reader)
-      const lineEta = (li: any): string => {
-        const sku = lineSku(li)
-        const hit = sku ? linkedItems.find((item: any) => sameSku(item.sku, sku)) : undefined
-        return hit ? String(hit.eta || '').trim() : ''
-      }
+      const lineEta = (li: any) => lineEtaFrom(li, linkedItems)
       return {
         id: d.id,
         ref: d.docNumber || d.id?.slice(-8).toUpperCase(),

@@ -3,6 +3,7 @@ import { cookies } from 'next/headers'
 import jwt from 'jsonwebtoken'
 import { blobRead } from '@/lib/blob-storage'
 import { loadMailConfig, sendMail } from '@/lib/mailer'
+import { dashboardItemsForDoc, lineEtaFrom } from '@/lib/account-orders'
 import {
   DEFAULT_TEMPLATE, generateDocHTML,
   type BankAccount, type DocViewData, type OrderTemplate,
@@ -34,10 +35,11 @@ async function session(): Promise<Session | null> {
  * same match as /api/account/orders — a client can never open someone else's document.
  */
 async function loadOwnDocument(id: string, s: Session, baseUrl?: string) {
-  const [documents, rawTemplate, bankAccounts] = await Promise.all([
+  const [documents, rawTemplate, bankAccounts, dashboardItems] = await Promise.all([
     blobRead<any[]>('data/order-documents.json', []),
     blobRead<Partial<OrderTemplate> | null>('data/order-template.json', null),
     blobRead<BankAccount[]>('data/bank-accounts.json', []),
+    blobRead<any[]>('data/preorder-dashboard.json', []),
   ])
   const email = s.email.toLowerCase()
   const d = documents.find((x) => x.id === id)
@@ -55,6 +57,8 @@ async function loadOwnDocument(id: string, s: Session, baseUrl?: string) {
     imageBlockHeight: rawTemplate?.imageBlockHeight ?? 80,
   }
   const bank = d.bankAccountId ? bankAccounts.find((b) => b.id === d.bankAccountId) : undefined
+  // Client copy only: each car carries its Pre-Order Dashboard ETA (quotes — not on archived docs)
+  const linkedItems = d.type === 'quote' && d.status !== 'archived' ? dashboardItemsForDoc(d, dashboardItems) : []
 
   // Same field mapping as admin's docToViewData.
   const data: DocViewData & { sourceQuoteNumber?: string } = {
@@ -66,6 +70,7 @@ async function loadOwnDocument(id: string, s: Session, baseUrl?: string) {
       qty: Number(li.qty || 0),
       unitPrice: Number(li.unitPrice ?? li.price ?? 0),
       discountPct: Number(li.discountPct || 0),
+      eta: linkedItems.length ? lineEtaFrom(li, linkedItems) : '',
     })),
     notes: d.notes || '', terms: d.terms || '', status: d.status || 'draft',
     discountPct: d.discountPct || 0,
