@@ -586,6 +586,39 @@ export const ACCOUNT_SKINS: AccountSkin[] = [
       inputBg: '#FFFFFF',
     },
   },
+  {
+    id: 'monster',
+    logo: '/theme-logos/monster.svg?v=1',
+    stripe: 'linear-gradient(90deg, #000000 0 30%, #95D600 30% 36%, #000000 36% 47%, #95D600 47% 53%, #000000 53% 64%, #95D600 64% 70%, #000000 70% 100%)',
+    name: 'Monster Energy',
+    blurb: 'Black with Monster green claw marks.',
+    dark: true,
+    // Monster Energy (8 Dec 2026): black, Monster green, white.
+    // Livery in account-skin-monster.css.
+    palette: [
+      { name: 'Monster green', hex: '#95D600' },
+      { name: 'Black', hex: '#000000' },
+      { name: 'White', hex: '#FFFFFF' },
+      { name: 'Dark grey', hex: '#1A1A1A' },
+      { name: 'Grey', hex: '#8A8A8A' },
+    ],
+    colors: {
+      bg: '#000000',
+      surface: '#121212',
+      surface2: '#1C1C1C',
+      border: '#2E2E2E',
+      text: '#FFFFFF',
+      muted: '#C4C4C4',
+      faint: '#9A9A9A',
+      accent: '#95D600',
+      accentFg: '#000000',
+      accentDark: '#7AB000',
+      accentText: '#95D600',
+      strong: '#95D600',
+      strongFg: '#000000',
+      inputBg: '#181818',
+    },
+  },
   // slot-only:start — this block is exempt from the mirror check; do not copy it
   // to R66Emporium. The lanes and chequered swatch are in account-skin-slotcar.css.
   {

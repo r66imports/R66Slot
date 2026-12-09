@@ -1,0 +1,24 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   MONSTER ENERGY SKIN — livery decoration, kept apart from account-skins.css
+   so that sheet stays pure colour remaps. Colours: black #000000, Monster
+   green #95D600, white #FFFFFF.
+
+   Decoration only: three faint green claw stripes run down the black canvas;
+   the cards are solid, so tables and forms never sit on them.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+[data-skin='monster'] {
+  background-image: linear-gradient(
+    90deg,
+    transparent 0 calc(50% - 62px),
+    rgba(149, 214, 0, 0.16) calc(50% - 62px) calc(50% - 38px),
+    transparent calc(50% - 38px) calc(50% - 12px),
+    rgba(149, 214, 0, 0.16) calc(50% - 12px) calc(50% + 12px),
+    transparent calc(50% + 12px) calc(50% + 38px),
+    rgba(149, 214, 0, 0.16) calc(50% + 38px) calc(50% + 62px),
+    transparent calc(50% + 62px) 100%
+  );
+}
+
+/* The livery band on the account sidebar card is drawn by SkinBanner
+   (src/components/account/SkinPicker.tsx) from the skin's `stripe`. */
