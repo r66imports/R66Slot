@@ -167,13 +167,25 @@ export function resolveCodes(tokens: string[], known: Set<string>): string[] {
       let code = tokens[i]
       let j = i + 1
       while (j < tokens.length && isSuffixToken(tokens[j])) code += `-${tokens[j++]}`
-      out.push(code)
+      out.push(bodyKitRevision(code, known) || code)
       i = j
       continue
     }
     i++
   }
   return [...new Set(out)]
+}
+
+/**
+ * slot.it's diagrams name a body kit CSnnB; Slotcar Supply sells some only as a
+ * numbered revision — CS28B → CS28B1 (user, 8 Dec 2026). When the plain code is
+ * not one we know but its revision is, the pin shows the revision.
+ */
+const BODY_KIT = /^CS\d+[A-Z]?B$/
+const BODY_KIT_REVS = ['1', '2', '3']
+function bodyKitRevision(code: string, known: Set<string>): string {
+  if (!BODY_KIT.test(code) || known.has(code)) return ''
+  return BODY_KIT_REVS.map((r) => code + r).find((c) => known.has(c)) || ''
 }
 
 const isCodeToken = (t: string) => /^[A-Z]{1,4}\d+[A-Z0-9]*$/.test(t)
@@ -184,6 +196,7 @@ export function candidateSkus(tokens: string[]): string[] {
   const out: string[] = []
   for (let i = 0; i < tokens.length; i++) {
     for (let n = 1; n <= 3 && i + n <= tokens.length; n++) out.push(tokens.slice(i, i + n).join('-'))
+    if (BODY_KIT.test(tokens[i])) out.push(...BODY_KIT_REVS.map((r) => tokens[i] + r))
   }
   return out
 }
