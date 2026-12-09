@@ -151,14 +151,19 @@ export function parseSlotItCarPage(html: string, title: string, sourceUrl: strin
  * shows; leftovers like "48" or "BZ" that join nothing are dropped.
  */
 export function resolveCodes(tokens: string[], known: Set<string>): string[] {
+  // Punctuation never separates two parts: pin CS02P2 is our CS02P/2, MX16M our
+  // MX16-M (user, 9 Dec 2026). An exact match still wins.
+  const byNorm = new Map<string, string>()
+  for (const k of known) if (!byNorm.has(normCode(k))) byNorm.set(normCode(k), k)
+  const find = (c: string) => (known.has(c) ? c : byNorm.get(normCode(c)) || '')
   const out: string[] = []
   let i = 0
   while (i < tokens.length) {
     let hit = ''
     let span = 0
     for (let n = Math.min(3, tokens.length - i); n >= 1; n--) {
-      const cand = tokens.slice(i, i + n).join('-')
-      if (known.has(cand)) { hit = cand; span = n; break }
+      const cand = find(tokens.slice(i, i + n).join('-'))
+      if (cand) { hit = cand; span = n; break }
     }
     if (hit) { out.push(hit); i += span; continue }
     if (isCodeToken(tokens[i]) && !/^CA\d/.test(tokens[i])) {
@@ -187,6 +192,9 @@ function bodyKitRevision(code: string, known: Set<string>): string {
   if (!BODY_KIT.test(code) || known.has(code)) return ''
   return BODY_KIT_REVS.map((r) => code + r).find((c) => known.has(c)) || ''
 }
+
+/** A code with its punctuation removed — CS02P/2, CS02P-2 and CS02P2 are one part. */
+export const normCode = (s: string) => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
 
 const isCodeToken = (t: string) => /^[A-Z]{1,4}\d+[A-Z0-9]*$/.test(t)
 const isSuffixToken = (t: string) => !isCodeToken(t) && /^(\d{1,3}[A-Z]?|[A-Z]{1,2}|\d[A-Z])$/.test(t)

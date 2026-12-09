@@ -12,7 +12,7 @@ import { blobRead } from '@/lib/blob-storage'
 import { getFitment, type FitAnswer, type FitHow, type Fitment } from '@/lib/slotit-fitment'
 import { clientQuoteZAR } from '@/lib/preorder-pricing'
 import {
-  candidateSkus, resolveCodes, SLOTIT_DIAGRAM_KEYS,
+  candidateSkus, normCode, resolveCodes, SLOTIT_DIAGRAM_KEYS,
   type SlotItDiagramIndex, type StoredSlotItCar,
 } from '@/lib/slotit-diagrams-parse'
 
@@ -77,6 +77,17 @@ async function loadDiagram(sku: string): Promise<{ car: StoredSlotItCar; otherLi
   if (!code) return null
   const car = await blobRead<StoredSlotItCar | null>(SLOTIT_DIAGRAM_KEYS.car(code), null)
   return car ? { car, otherLivery: code !== exact } : null
+}
+
+/** Every Slot.it catalogue SKU keyed by its punctuation-free form. */
+async function slotItSkusByNorm(): Promise<Map<string, string>> {
+  const rows = await blobRead<{ sku?: string; brand?: string }[]>('data/supplier-catalogue.json', [])
+  const out = new Map<string, string>()
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const s = upper(r?.sku || '')
+    if (s && isSlotItBrand(r.brand || '') && !out.has(normCode(s))) out.set(normCode(s), s)
+  }
+  return out
 }
 
 /** Catalogue category per Slot.it car SKU (Livery Cars / White Kits), filled by liveriesOfType. */
@@ -179,7 +190,11 @@ async function build(req: NextRequest, admin: boolean) {
       // Every livery of this car type we can supply — the Supplier Catalogue's Slot.it
       // cars (Livery Cars + White Kits from Slotcar Supply) and any in Inventory.
       const liverySkus = fit.kind === 'car' && fitment ? await liveriesOfType(fitment, fit.type) : []
-      const lookup = [...new Set([...groups.flatMap((g) => g.skus), ...pinTokens.flatMap(candidateSkus), ...fitSkus, ...liverySkus])]
+      // A pin spelt without the catalogue's punctuation (CS02P2 → CS02P/2) is looked up by its catalogue code too.
+      const pinCands = pinTokens.flatMap(candidateSkus)
+      const byNorm = pinCands.length ? await slotItSkusByNorm() : new Map<string, string>()
+      const pinAlso = pinCands.map((c) => byNorm.get(normCode(c))).filter((c): c is string => !!c)
+      const lookup = [...new Set([...groups.flatMap((g) => g.skus), ...pinCands, ...pinAlso, ...fitSkus, ...liverySkus])]
       const [prodRes, merged] = await Promise.all([
         db.query(
           `SELECT id, sku, title, price, discount_pct, quantity, image_url, images, status

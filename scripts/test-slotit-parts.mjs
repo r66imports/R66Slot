@@ -78,6 +78,9 @@ eq(resolveCodes(tokensFromLabel('GA1524-PL'), new Set(['GA1524-PL'])), ['GA1524-
 eq(resolveCodes(tokensFromLabel('CS28b'), new Set(['CS28B1'])), ['CS28B1'], 'body kit -> SCS revision')
 eq(resolveCodes(tokensFromLabel('CS28b'), new Set(['CS28B', 'CS28B1'])), ['CS28B'], 'body kit we carry stays')
 eq(resolveCodes(tokensFromLabel('CS28b'), none), ['CS28B'], 'body kit unknown stays')
+eq(resolveCodes(tokensFromLabel('CS02P2'), new Set(['CS02P/2'])), ['CS02P/2'], 'pin without slash -> catalogue code')
+eq(resolveCodes(tokensFromLabel('MX16M-PI09'), new Set(['MX16-M', 'PI09'])), ['MX16-M', 'PI09'], 'MX16M -> MX16-M')
+eq(resolveCodes(tokensFromLabel('PA01-48'), new Set(['PA01-48', 'PA0148'])), ['PA01-48'], 'exact match wins')
 
 eq(carCodeFrom('Mazda 787B 1991 - Test Car CA15d'), 'CA15D', 'car code from text')
 eq(carCodeFrom('CA34c_PORSCHE-962-CK6-Le-Mans-1989_body.jpg'), 'CA34C', 'car code from filename')
