@@ -553,6 +553,39 @@ export const ACCOUNT_SKINS: AccountSkin[] = [
       inputBg: '#1C1C1C',
     },
   },
+  {
+    id: 'cameltrophy',
+    logo: '/theme-logos/cameltrophy.svg?v=1',
+    stripe: 'linear-gradient(90deg, #E5A552 0 20%, #000000 20% 40%, #FDC422 40% 60%, #076633 60% 80%, #E5A552 80% 100%)',
+    name: 'Camel Trophy',
+    blurb: 'Desert sand, black, expedition yellow and green.',
+    dark: false,
+    // User's Camel Trophy swatch (8 Dec 2026): sand, black, yellow, green —
+    // nothing else. Livery in account-skin-cameltrophy.css.
+    palette: [
+      { name: 'Sand', hex: '#E5A552' },
+      { name: 'Black', hex: '#000000' },
+      { name: 'Yellow', hex: '#FDC422' },
+      { name: 'Green', hex: '#076633' },
+      { name: 'White', hex: '#FFFFFF' },
+    ],
+    colors: {
+      bg: '#E5A552',
+      surface: '#FFF8EC',
+      surface2: '#F7E6C8',
+      border: '#D4A868',
+      text: '#000000',
+      muted: '#2E2A22',
+      faint: '#4C4231',
+      accent: '#076633',
+      accentFg: '#FFFFFF',
+      accentDark: '#054D26',
+      accentText: '#076633',
+      strong: '#000000',
+      strongFg: '#FDC422',
+      inputBg: '#FFFFFF',
+    },
+  },
   // slot-only:start — this block is exempt from the mirror check; do not copy it
   // to R66Emporium. The lanes and chequered swatch are in account-skin-slotcar.css.
   {

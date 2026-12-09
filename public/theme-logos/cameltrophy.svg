@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 110" width="220" height="110">
+  <rect x="3" y="3" width="214" height="104" rx="12" fill="#FDC422" stroke="#000000" stroke-width="6"/>
+  <rect x="3" y="80" width="214" height="27" fill="#076633"/>
+  <path d="M3 80 h214" stroke="#000000" stroke-width="4"/>
+  <rect x="3" y="3" width="214" height="104" rx="12" fill="none" stroke="#000000" stroke-width="6"/>
+  <text x="110" y="58" text-anchor="middle" font-family="'Arial Black','Helvetica Neue',Arial,sans-serif" font-weight="900" font-size="46" letter-spacing="2" fill="#000000">CAMEL</text>
+  <text x="110" y="101" text-anchor="middle" font-family="'Arial Black','Helvetica Neue',Arial,sans-serif" font-weight="900" font-size="20" letter-spacing="6" fill="#FDC422">TROPHY</text>
+</svg>

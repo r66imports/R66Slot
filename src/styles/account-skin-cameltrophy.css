@@ -1,0 +1,23 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   CAMEL TROPHY SKIN — livery decoration, kept apart from account-skins.css so
+   that sheet stays pure colour remaps. Colours from the user's swatch:
+   sand #E5A552, black #000000, yellow #FDC422, green #076633.
+
+   Decoration only: a black-edged yellow/green expedition stripe runs down the
+   sand canvas; the cards are solid, so tables and forms never sit on it.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+[data-skin='cameltrophy'] {
+  background-image: linear-gradient(
+    90deg,
+    transparent 0 calc(50% - 46px),
+    rgba(0, 0, 0, 0.14) calc(50% - 46px) calc(50% - 40px),
+    rgba(253, 196, 34, 0.35) calc(50% - 40px) calc(50%),
+    rgba(7, 102, 51, 0.22) calc(50%) calc(50% + 40px),
+    rgba(0, 0, 0, 0.14) calc(50% + 40px) calc(50% + 46px),
+    transparent calc(50% + 46px) 100%
+  );
+}
+
+/* The livery band on the account sidebar card is drawn by SkinBanner
+   (src/components/account/SkinPicker.tsx) from the skin's `stripe`. */
