@@ -590,15 +590,26 @@ export default function SupplierPreOrdersAdminPage() {
     }
   }
 
-  /** Kept lines the shelf can cover in full — the only ones that may be invoiced. */
+  /**
+   * What the shelf can cover — the only part that may be invoiced. A line the
+   * shelf covers in part is split: the available qty goes on the invoice, the
+   * rest stays on the request for the supplier (same line id, reduced qty).
+   * Available stock is shared across lines of the same SKU.
+   */
   const stockSplit = (order: Order) => {
     const active = order.lines.filter((l) => l.status !== 'rejected')
     const inStock: PricedLine[] = []
     const short: PricedLine[] = []
+    const left = new Map<string, number>()
     for (const l of active) {
-      const inf = skuInfo[l.sku.trim().toUpperCase()]
-      if (inf?.inInventory && inf.qtyAvailable >= l.qty && l.qty > 0) inStock.push(l)
-      else short.push(l)
+      const k = l.sku.trim().toUpperCase()
+      const inf = skuInfo[k]
+      if (!left.has(k)) left.set(k, inf?.inInventory ? Math.max(0, inf.qtyAvailable || 0) : 0)
+      const avail = left.get(k) || 0
+      const take = l.qty > 0 ? Math.min(avail, l.qty) : 0
+      left.set(k, avail - take)
+      if (take > 0) inStock.push(take === l.qty ? l : { ...l, qty: take })
+      if (l.qty - take > 0) short.push(take > 0 ? { ...l, qty: l.qty - take } : l)
     }
     return { inStock, short }
   }
@@ -697,7 +708,9 @@ export default function SupplierPreOrdersAdminPage() {
       }
 
       const now = new Date().toISOString()
-      const movedIds = new Set(inStock.map((l) => l.id))
+      // A partly-covered line stays on the request with only the shortfall.
+      const shortById = new Map(short.map((l) => [l.id, l]))
+      const movedIds = new Set(inStock.map((l) => l.id).filter((id) => !shortById.has(id)))
       const fulfilled = [
         ...(order.fulfilled || []),
         ...inStock.map((l) => ({
@@ -713,7 +726,11 @@ export default function SupplierPreOrdersAdminPage() {
         })),
       ]
       const fresh = await patchOrder(order.id, {
-        lines: toStored(order.lines.filter((l) => !movedIds.has(l.id))),
+        lines: toStored(
+          order.lines
+            .filter((l) => !movedIds.has(l.id))
+            .map((l) => (shortById.has(l.id) ? { ...l, qty: shortById.get(l.id)!.qty } : l))
+        ),
         fulfilled,
       })
       if (!fresh) {

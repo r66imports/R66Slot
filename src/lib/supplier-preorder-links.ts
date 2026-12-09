@@ -54,9 +54,19 @@ export function withLinesReturned(
 ): SupplierPreOrder {
   const back = (order.fulfilled || []).filter((f) => f.docId === docId)
   if (back.length === 0) return order
+  // A line that was split (part invoiced, part left for the supplier) still has
+  // its remainder on the request under the same id — merge the qty back into it
+  // rather than adding a second line for the same SKU.
+  const lines = order.lines.map((l) => ({ ...l }))
+  back.forEach((f, n) => {
+    const ret = lineFromFulfilled(f, order, catalogue, n)
+    const same = lines.find((l) => l.id === ret.id)
+    if (same) same.qty += ret.qty
+    else lines.push(ret)
+  })
   return {
     ...order,
-    lines: [...order.lines, ...back.map((f, n) => lineFromFulfilled(f, order, catalogue, n))],
+    lines,
     fulfilled: (order.fulfilled || []).filter((f) => f.docId !== docId),
     updatedAt: new Date().toISOString(),
   }

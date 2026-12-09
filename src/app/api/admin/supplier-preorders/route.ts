@@ -290,7 +290,7 @@ export async function POST(request: Request) {
       const next = withLinesReturned(order, String(body.docId || ''), catalogue)
       if (next === order) return NextResponse.json({ error: 'Nothing to return' }, { status: 404 })
       await blobReplaceArrayItem(KEY, order.id, next)
-      return NextResponse.json({ success: true, returned: next.lines.length - order.lines.length })
+      return NextResponse.json({ success: true, returned: (order.fulfilled || []).length - (next.fulfilled || []).length })
     }
 
     if (action === 'empty') {
