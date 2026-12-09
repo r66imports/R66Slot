@@ -5,7 +5,7 @@ import { verifyAdminSession } from '@/lib/admin-session'
 import type { OrderDocument } from '../route'
 import { adjustStock, findStockShortfalls, shortfallMessage, sameStockFootprint } from '@/lib/order-helpers'
 import { isRuleActive } from '@/lib/site-rules'
-import { documentTotal, isFullySettled, MONEY_EPSILON } from '@/lib/payment-math'
+import { documentTotal, isFullySettled, MONEY_EPSILON, DEPOSIT_SHORTFALL_TOLERANCE } from '@/lib/payment-math'
 import { unlinkSupplierPreOrdersFromDoc } from '@/lib/supplier-preorder-links'
 
 const KEY = 'data/order-documents.json'
@@ -138,6 +138,22 @@ export async function PATCH(
         body.stockDeducted = false
       }
       // If type changes from salesorder→invoice and stockDeducted is already true: no action needed
+    }
+
+    // Deposit Paid (Actions bar, depositReceived) follows the money: recording a payment that
+    // meets the requested deposit ticks it — shortfalls of R100 or less count as met, and
+    // overpaying is fine. Removing a payment so it falls short again clears it. Never touches
+    // status — only Mark as Paid sets `paid` (Rule 1).
+    {
+      const merged = { ...prev, ...body } as any
+      if (body.amountPaid !== undefined && merged.preOrderDeposit && body.depositReceived === undefined) {
+        const pct = Number(merged.depositPct || 0)
+        const due = pct > 0 ? Math.round(documentTotal(merged) * pct / 100 * 100) / 100 : Number(merged.depositPaid || 0)
+        const paidNow = Number(body.amountPaid || 0)
+        const met = due > MONEY_EPSILON && paidNow > MONEY_EPSILON && due - paidNow <= DEPOSIT_SHORTFALL_TOLERANCE
+        if (met && !(prev as any).depositReceived) body.depositReceived = true
+        else if (!met && (prev as any).depositReceived && paidNow < Number((prev as any).amountPaid || 0) - MONEY_EPSILON) body.depositReceived = false
+      }
     }
 
     // A Paid document whose total goes UP on this edit (a line added, a discount taken off,
