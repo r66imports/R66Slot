@@ -97,3 +97,54 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: 'Failed to delete supplier order' }, { status: 500 })
   }
 }
+
+// PATCH — merge one supplier order into another of the same supplier.
+// Body: { ids: string[], fromRef?: string, intoRef: string, intoName: string }
+// `ids` are the lines of the order being merged (exactly what the page shows).
+// They are re-stamped with the target's ref + name, in whichever store they sit
+// (supplier-orders or legacy backorders). Quotes stamped with fromRef follow the
+// lines to intoRef so they stay linked. Nothing else about a line changes.
+export async function PATCH(request: Request) {
+  try {
+    const body = await request.json().catch(() => ({}))
+    const ids: string[] = Array.isArray(body.ids) ? body.ids.filter((i: unknown) => typeof i === 'string') : []
+    const fromRef = typeof body.fromRef === 'string' ? body.fromRef.trim() : ''
+    const intoRef = typeof body.intoRef === 'string' ? body.intoRef.trim() : ''
+    const intoName = typeof body.intoName === 'string' ? body.intoName.trim() : ''
+    if (ids.length === 0) return NextResponse.json({ error: 'No order lines supplied' }, { status: 400 })
+    if (!intoRef) return NextResponse.json({ error: 'No target order' }, { status: 400 })
+    if (fromRef && fromRef === intoRef) return NextResponse.json({ error: 'Cannot merge an order into itself' }, { status: 400 })
+
+    const idSet = new Set(ids)
+    const now = new Date().toISOString()
+    let moved = 0
+
+    const orderLines = await blobRead<SupplierOrderLine[]>(SUPPLIER_ORDERS_KEY, [])
+    for (const l of orderLines) {
+      if (!idSet.has(l.id)) continue
+      await blobReplaceArrayItem(SUPPLIER_ORDERS_KEY, l.id, { ...l, supplierOrderRef: intoRef, supplierOrderName: intoName || l.supplierOrderName, updatedAt: now })
+      moved++
+    }
+    const backorders = await blobRead<Backorder[]>(BACKORDERS_KEY, [])
+    for (const b of backorders) {
+      if (!idSet.has(b.id)) continue
+      await blobReplaceArrayItem(BACKORDERS_KEY, b.id, { ...b, supplierOrderRef: intoRef, supplierOrderName: intoName || (b as any).supplierOrderName, updatedAt: now })
+      moved++
+    }
+    if (moved === 0) return NextResponse.json({ error: 'Supplier order not found' }, { status: 404 })
+
+    let restamped = 0
+    if (fromRef) {
+      const docs = await blobRead<StampedDoc[]>(DOCS_KEY, [])
+      for (const d of docs) {
+        if (d.supplierOrderRef !== fromRef) continue
+        await blobReplaceArrayItem(DOCS_KEY, d.id, { ...d, supplierOrderRef: intoRef, supplierOrderName: intoName || d.supplierOrderName, updatedAt: now })
+        restamped++
+      }
+    }
+    return NextResponse.json({ success: true, moved, restamped })
+  } catch (error) {
+    console.error('Error merging supplier order:', error)
+    return NextResponse.json({ error: 'Failed to merge supplier order' }, { status: 500 })
+  }
+}

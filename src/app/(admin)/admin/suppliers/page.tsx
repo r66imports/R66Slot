@@ -421,6 +421,26 @@ export default function SuppliersNetworkPage() {
     return acc
   }, {})
 
+  /** Merge one supplier order (its lines on screen) into another of the same supplier. */
+  async function mergeOrder(from: { ref: string; label: string; items: Backorder[] }, into: { ref: string; label: string }) {
+    if (!confirm(`Merge "${from.label}" (${from.items.length} lines) into "${into.label}"?
+
+The lines move onto ${into.label}; "${from.label}" disappears.`)) return
+    try {
+      const res = await fetch('/api/admin/suppliers/orders', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: from.items.map((b) => b.id), fromRef: from.ref, intoRef: into.ref, intoName: into.label }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data?.error || 'Merge failed')
+    } catch (e: any) {
+      window.alert(e?.message || 'Merge failed')
+    } finally {
+      await loadBackorders()
+    }
+  }
+
   function handlePrint() {
     window.print()
   }
@@ -1023,6 +1043,26 @@ export default function SuppliersNetworkPage() {
                             <span className="text-xs text-gray-400">{items.length} line{items.length !== 1 ? 's' : ''} · {subtotalQty} items</span>
                           </button>
                           <div className="flex items-center gap-2 flex-shrink-0">
+                            {(() => {
+                              const others = groupedBackorders.filter((g) => g.key !== key && g.supplierName === supplierName && g.ref)
+                              if (others.length === 0) return null
+                              return (
+                                <select
+                                  value=""
+                                  onChange={(e) => {
+                                    const t = others.find((g) => g.key === e.target.value)
+                                    if (t) mergeOrder({ ref, label, items }, { ref: t.ref, label: t.label })
+                                  }}
+                                  className="text-xs border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-gray-700"
+                                  title="Move this order's lines onto another order for the same supplier"
+                                >
+                                  <option value="">⇄ Merge into…</option>
+                                  {others.map((g) => (
+                                    <option key={g.key} value={g.key}>{g.label} ({g.items.length} lines)</option>
+                                  ))}
+                                </select>
+                              )
+                            })()}
                             <button
                               type="button"
                               onClick={() => openWsModal(supplierName, items)}
