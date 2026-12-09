@@ -62,6 +62,26 @@ async function getPage(session: ScsSession, url: string): Promise<string> {
   return res.ok ? res.text() : ''
 }
 
+/**
+ * The card's product photo as a Shopify CDN URL, like the catalogue's existing
+ * rows (cdn.shopify.com/s/files/1/0687/2163/9745/products/PA01-48.jpg). The
+ * theme serves photos from its own /cdn/shop/… path; that maps 1:1 onto the CDN.
+ */
+const SCS_CDN = 'https://cdn.shopify.com/s/files/1/0687/2163/9745'
+function shopImage(raw: string, linkAt: number): string {
+  // The photo closest to this card's own product link — the window around a
+  // card can reach into its neighbour, whose photo must not be taken.
+  const re = /(?:src|srcset|data-src|data-srcset)="([^"]*?\/(?:cdn\/shop|s\/files\/1\/0687\/2163\/9745)\/(?:products|files)\/[^"\s?]+\.(?:jpe?g|png|webp))/gi
+  let best = ''
+  let bestDist = Infinity
+  for (const m of raw.matchAll(re)) {
+    const d = Math.abs((m.index || 0) - linkAt)
+    if (d < bestDist) { bestDist = d; best = m[1] }
+  }
+  const path = best.match(/\/(products|files)\/([^\/?#\s]+)$/)
+  return path ? `${SCS_CDN}/${path[1]}/${path[2]}` : ''
+}
+
 /** Every product card on a listing page, anchored on its /products/<handle> link. */
 function readCards(html: string): ScsCard[] {
   const links = [...html.matchAll(/href="(?:\/collections\/[^"\/]+)?\/products\/([^"?#]+)[^"]*"/g)]
@@ -75,7 +95,8 @@ function readCards(html: string): ScsCard[] {
   const cards: ScsCard[] = []
   for (let i = 0; i < starts.length; i++) {
     const end = i + 1 < starts.length ? starts[i + 1].at : Math.min(html.length, starts[i].at + 6000)
-    const raw = html.slice(Math.max(0, starts[i].at - 1500), end)
+    const from = Math.max(0, starts[i].at - 1500)
+    const raw = html.slice(from, end)
     const text = toText(raw)
     const title =
       (text.match(/Slot\.?\s?it\s+[A-Za-z0-9][^$]*?(?=\s+(?:MSRP|Regular price|Sale price|YOUR PRICE|Vendor|Sold out|\$))/i) || [])[0]?.trim() || ''
@@ -83,7 +104,7 @@ function readCards(html: string): ScsCard[] {
     // The card prints the title twice — keep one copy.
     const code = codeFromTitle(title.replace(/^Slot\.?\s?it\s+/i, '')).toUpperCase()
     if (!code) continue
-    const img = (raw.match(/(?:src|srcset|data-src)="((?:https?:)?\/\/[^" ]*cdn\.shopify\.com\/[^" ]+?\.(?:jpe?g|png|webp)[^" ]*)/i) || [])[1] || ''
+    const img = shopImage(raw, starts[i].at - from)
     cards.push({
       code,
       title: title.replace(new RegExp(`\\s+Slot\\.?\\s?it\\s+${code.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&')}\\b.*$`, 'i'), ''),
@@ -91,7 +112,7 @@ function readCards(html: string): ScsCard[] {
       handle: starts[i].handle,
       yourPrice: money((text.match(/YOUR\s*PRICE:?\s*\$?\s*([\d,]+\.\d{2})/i) || [])[1]),
       msrp: money((text.match(/MSRP:?\s*(?:Regular price\s*)?\$?\s*([\d,]+\.\d{2})/i) || [])[1]),
-      imageUrl: img ? (img.startsWith('//') ? `https:${img}` : img).replace(/&amp;/g, '&').split(' ')[0] : '',
+      imageUrl: img,
       soldOut: /sold\s*out/i.test(text),
     })
   }

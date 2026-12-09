@@ -153,11 +153,44 @@ export interface ScsLookup {
 }
 
 /**
- * Search the signed-in site for one SKU and read its card:
- * title, MSRP and YOUR PRICE. Only an exact code match counts.
+ * How Slotcar Supply may spell one of our codes (user, 9 Dec 2026 — these rows
+ * were "not found" on every run). Ours first, then theirs:
+ *   GA1525-PL → GA1525PL, MN11H-2 → MN11H2      (no punctuation)
+ *   GO23-AL → GO23A, GO23-BZ → GO23B            (A = aluminium, B = bronze centre)
+ *   W16508215MA → W16508215M                     (magnesium wheels)
+ *   PA41 → PA41P                                 (wheel inserts, checked by hand)
+ * Only these exact spellings count as the same item — never a near code.
+ */
+const SCS_ALIASES: Record<string, string> = { PA41: 'PA41P' }
+export function scsCodeVariants(sku: string): string[] {
+  const s = (sku || '').trim().toUpperCase()
+  const out = [s, norm(s)]
+  const go = s.match(/^(GO\d+)-(AL|BZ)$/)
+  if (go) out.push(go[1] + (go[2] === 'AL' ? 'A' : 'B'))
+  if (/^W\d+MA$/.test(s)) out.push(s.slice(0, -1))
+  if (SCS_ALIASES[s]) out.push(SCS_ALIASES[s])
+  return [...new Set(out.filter(Boolean))]
+}
+
+/**
+ * Search the signed-in site for one SKU and read its card: title, MSRP and
+ * YOUR PRICE. Only a code that is this SKU — or one of its Slotcar Supply
+ * spellings (scsCodeVariants) — counts.
  */
 export async function lookupSku(session: ScsSession, sku: string): Promise<ScsLookup> {
-  const url = `${SCS_BASE}/search?q=${encodeURIComponent(sku)}&type=product&options%5Bprefix%5D=last`
+  let last: ScsLookup | null = null
+  const wanted = new Set(scsCodeVariants(sku).map(norm))
+  // Ours first; another spelling is only searched when ours finds nothing.
+  for (const q of scsCodeVariants(sku)) {
+    const r = await searchOne(session, sku, q, wanted)
+    if (r.hit || r.noPricesOnPage) return r
+    last = last ? { ...last, others: [...new Set([...last.others, ...r.others])] } : r
+  }
+  return last || { sku, hit: null, others: [], snippet: '', noPricesOnPage: false }
+}
+
+async function searchOne(session: ScsSession, sku: string, query: string, wanted: Set<string>): Promise<ScsLookup> {
+  const url = `${SCS_BASE}/search?q=${encodeURIComponent(query)}&type=product&options%5Bprefix%5D=last`
   const { res } = await go(session.jar, url)
   const html = res.ok ? await res.text() : ''
 
@@ -184,14 +217,14 @@ export async function lookupSku(session: ScsSession, sku: string): Promise<ScsLo
       (text.match(/Slot\.?\s?it\s+[A-Za-z0-9][^$]*?(?=\s+(?:MSRP|Regular price|Sale price|YOUR PRICE|Vendor|\$))/i) || [])[0]?.trim() || ''
     const title = cardTitle || decode(cards[i].handle.replace(/-/g, ' '))
     const code = codeFromTitle(title)
-    if (norm(code) !== norm(sku)) {
+    if (!wanted.has(norm(code))) {
       if (code) others.push(code)
       continue
     }
     const yourPrice = money((text.match(/YOUR\s*PRICE:?\s*\$?\s*([\d,]+\.\d{2})/i) || [])[1])
     const msrp = money((text.match(/MSRP:?\s*(?:Regular price\s*)?\$?\s*([\d,]+\.\d{2})/i) || [])[1])
     // Never a description off the lower-case URL handle — only the real title line.
-    const description = cardTitle ? descriptionFromTitle(cardTitle, sku) : ''
+    const description = cardTitle ? descriptionFromTitle(cardTitle, code) : ''
     return { sku, hit: { title, handle: cards[i].handle, yourPrice, msrp, description }, others, snippet: text.slice(0, 600), noPricesOnPage }
   }
   return { sku, hit: null, others, snippet, noPricesOnPage }
