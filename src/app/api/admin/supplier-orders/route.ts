@@ -3,6 +3,7 @@ import { blobRead, blobAppendArrayItems, blobReplaceArrayItem, blobRemoveArrayIt
 import type { SupplierOrderLine } from '@/types/supplier-order'
 import type { SupplierContact } from '@/app/api/admin/supplier-contacts/route'
 import { findBySkus } from '@/lib/supplier-catalogue'
+import { clearInvoicedSupplierOrderLines } from '@/lib/supplier-order-invoiced'
 
 const SUPPLIER_ORDERS_KEY = 'data/supplier-orders.json'
 
@@ -36,6 +37,9 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
     const all = searchParams.get('all') === 'true'
+    // Client lines already invoiced to that client are done — clear them so
+    // they stop counting as on order (no double orders). Never blocks the read.
+    await clearInvoicedSupplierOrderLines().catch((e) => console.error('[supplier-orders] auto-clear failed', e))
     const lines = await blobRead<SupplierOrderLine[]>(SUPPLIER_ORDERS_KEY, [])
     const filtered = all ? lines : lines.filter((l) => l.status === 'active')
     filtered.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
