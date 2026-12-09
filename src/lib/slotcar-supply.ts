@@ -183,7 +183,10 @@ export async function lookupSku(session: ScsSession, sku: string): Promise<ScsLo
   // Ours first; another spelling is only searched when ours finds nothing.
   for (const q of scsCodeVariants(sku)) {
     const r = await searchOne(session, sku, q, wanted)
-    if (r.hit || r.noPricesOnPage) return r
+    if (r.hit) return r
+    // Products shown without YOUR PRICE = logged out: stop. A search that found
+    // nothing also shows no price — that only means try the next spelling.
+    if (r.noPricesOnPage && r.others.length > 0) return r
     const prev: ScsLookup | null = last
     last = prev ? { ...prev, others: [...new Set([...prev.others, ...r.others])] } : r
   }
