@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useAnchoredMenu } from '@/hooks/use-anchored-menu'
 import Link from 'next/link'
 import { useParams, useSearchParams, useRouter } from 'next/navigation'
@@ -739,7 +739,7 @@ function SendToDropdown({ customer, form, unitPrice, onLinked }: {
 function ItemCard({
   item, contacts, suppliers, options, exchangeRates,
   onSave, onDelete, onDuplicate, onAddOption, onSendToWorksheet, isNew, onCancelNew, isSelected, onToggleSelect,
-  docIndex = {},
+  docIndex = {}, onSendToSO, onOrderLabel,
 }: {
   item: DashboardItem & { _draft?: boolean }
   contacts: Contact[]; suppliers: SupplierContact[]; options: DashboardOptions
@@ -751,6 +751,10 @@ function ItemCard({
   onSendToWorksheet: (id: string, form: FormState) => Promise<void>
   isNew?: boolean; onCancelNew?: () => void; isSelected?: boolean; onToggleSelect?: (id: string) => void
   docIndex?: Record<string, any>
+  /** Send this one item to the Supplier Order chosen in the toolbar. */
+  onSendToSO?: (id: string) => void
+  /** e.g. "NSR – 2026/12/08 ×2" when the SKU is already on an open supplier order. */
+  onOrderLabel?: string
 }) {
   const [form, setForm] = useState<FormState>({
     sku:item.sku, description:item.description, retailPrice:item.retailPrice??'', estimatedRetailPrice:item.estimatedRetailPrice,
@@ -976,7 +980,7 @@ function ItemCard({
       <div className={`px-3 pt-2 pb-1.5 border-b rounded-t-2xl ${cutoffColors?`${cutoffColors.header} ${cutoffColors.pulse?'animate-pulse':''}`:'bg-gray-50 border-gray-100'}`}>
         <div className="flex items-center gap-1.5 min-w-0">
           <div className="flex items-center gap-1.5 flex-wrap flex-1 min-w-0">
-            {!isNew&&onToggleSelect&&<input type="checkbox" checked={!!isSelected} onChange={()=>onToggleSelect(item.id)} onClick={e=>e.stopPropagation()} className="w-3.5 h-3.5 accent-red-600 flex-shrink-0 cursor-pointer" title="Select for bulk delete"/>}
+            {!isNew&&onToggleSelect&&<input type="checkbox" checked={!!isSelected} onChange={()=>onToggleSelect(item.id)} onClick={e=>e.stopPropagation()} className="w-3.5 h-3.5 accent-red-600 flex-shrink-0 cursor-pointer" title="Select"/>}
             {alertRaw.active&&!form.orderPlaced&&cutoffColors&&<span className={`text-[11px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${cutoffColors.badge}`}>⚠ Cut-off {alertRaw.days===0?'TODAY':`in ${alertRaw.days}d`}</span>}
             {form.orderPlaced&&<span className="text-[11px] font-semibold text-green-700 bg-green-100 px-2 py-0.5 rounded-full whitespace-nowrap">✓ Placed</span>}
             {form.shipmentStatus==='shipping_soon'&&<span className="text-[11px] font-semibold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full whitespace-nowrap">🚢 Soon</span>}
@@ -1035,6 +1039,7 @@ function ItemCard({
               {sendingLanding?'Sending…':form.sentToLandingSoon?'🛬 In Landing Soon':'🛬 Send to Landing Soon'}
             </button>
             <button onClick={()=>onDuplicate(item.id)} className="text-[11px] px-2.5 py-1 rounded-lg font-semibold bg-gray-100 text-gray-700 hover:bg-gray-200 whitespace-nowrap transition-colors">⧉ Duplicate</button>
+            {!isNew&&onSendToSO&&<button onClick={()=>onSendToSO(item.id)} className={`text-[11px] px-2.5 py-1 rounded-lg font-semibold whitespace-nowrap transition-colors ${onOrderLabel?'bg-orange-600 text-white hover:bg-orange-700':'bg-orange-100 text-orange-800 hover:bg-orange-200'}`} title={onOrderLabel?`Already on Supplier Order: ${onOrderLabel}`:'Send to Supplier Orders (/admin/suppliers)'}>{onOrderLabel?`📋 On SO: ${onOrderLabel}`:'📋 Send to Supplier Order'}</button>}
             <button onClick={()=>{const url=`${window.location.origin}/preorder/${item.id}`;navigator.clipboard.writeText(url).then(()=>{setCopied(true);setTimeout(()=>setCopied(false),2000)})}} className={`text-[11px] px-2.5 py-1 rounded-lg font-semibold whitespace-nowrap transition-colors ${copied?'bg-green-100 text-green-700':'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>{copied?'✓ Copied':'🔗 Copy Link'}</button>
             {form.published&&<button onClick={()=>window.open(`/preorder/${item.id}`,'_blank')} className="text-[11px] px-2.5 py-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 font-semibold whitespace-nowrap">🌐 Pre-Order Page</button>}
           </div>
@@ -1244,6 +1249,17 @@ export default function SupplierPreOrderPage() {
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false)
   const [sendingToSO, setSendingToSO] = useState(false)
   const [soResult, setSoResult] = useState<{ docNumber: string } | null>(null)
+  /** Open supplier order lines (/api/admin/supplier-orders) — for the target list and "already on order". */
+  const [soLines, setSoLines] = useState<any[]>([])
+  /** Where Send to Supplier Order puts lines: 'new' or an existing supplierOrderRef. */
+  const [soTarget, setSoTarget] = useState<string>('new')
+  const loadSoLines = useCallback(async () => {
+    try {
+      const d = await fetch('/api/admin/supplier-orders').then(r => r.json())
+      setSoLines(Array.isArray(d) ? d : [])
+    } catch { /* keep what we have */ }
+  }, [])
+  useEffect(() => { loadSoLines() }, [loadSoLines])
   const [newItem, setNewItem] = useState<(DashboardItem & { _draft?: boolean }) | null>(null)
   const [showViewAll, setShowViewAll] = useState(false)
   const [viewAllSearch, setViewAllSearch] = useState('')
@@ -1464,48 +1480,85 @@ export default function SupplierPreOrderPage() {
     } finally { setBulkDeleting(false) }
   }
 
-  const handleSendToSO = async () => {
-    const targetItems = selected.size > 0 ? items.filter(i => selected.has(i.id)) : filtered
+  // Open supplier orders for THIS supplier, newest first.
+  const openSupplierOrders = useMemo(() => {
+    const m = new Map<string, { ref: string; name: string; lines: number; at: string }>()
+    for (const l of soLines) {
+      if ((l.supplierName || '').trim().toLowerCase() !== supplierName.trim().toLowerCase()) continue
+      const cur = m.get(l.supplierOrderRef)
+      if (cur) { cur.lines++; if (l.createdAt > cur.at) cur.at = l.createdAt }
+      else m.set(l.supplierOrderRef, { ref: l.supplierOrderRef, name: l.supplierOrderName || l.supplierOrderRef, lines: 1, at: l.createdAt || '' })
+    }
+    return [...m.values()].sort((a, b) => b.at.localeCompare(a.at))
+  }, [soLines, supplierName])
+
+  // SKU → "Order name ×qty" for SKUs already on an open supplier order of this supplier.
+  const onOrderBySku = useMemo(() => {
+    const m = new Map<string, Map<string, number>>()
+    for (const l of soLines) {
+      if ((l.supplierName || '').trim().toLowerCase() !== supplierName.trim().toLowerCase()) continue
+      const k = (l.sku || '').trim().toUpperCase(); if (!k) continue
+      const per = m.get(k) || new Map<string, number>()
+      const nm = l.supplierOrderName || l.supplierOrderRef
+      per.set(nm, (per.get(nm) || 0) + (Number(l.qty) || 0))
+      m.set(k, per)
+    }
+    const out: Record<string, string> = {}
+    for (const [k, per] of m) out[k] = [...per].map(([nm, q]) => `${nm} ×${q}`).join(', ')
+    return out
+  }, [soLines, supplierName])
+
+  /**
+   * Send dashboard items to Supplier Orders (/admin/suppliers). One line per
+   * customer (name, email, linked doc) so a line clears itself once that
+   * customer is invoiced; any extra / MOQ top-up goes on as a stock line with
+   * no client. Price is the wholesale in the item's (supplier's) currency.
+   */
+  const handleSendToSO = async (ids: string[]) => {
+    const targetItems = items.filter(i => ids.includes(i.id))
     if (!targetItems.length) return
+    const supplier = suppliers.find(s => s.name.trim().toLowerCase() === supplierName.trim().toLowerCase())
+    const existing = soTarget !== 'new' ? openSupplierOrders.find(o => o.ref === soTarget) : undefined
+    const already = targetItems.filter(i => onOrderBySku[(i.sku || '').trim().toUpperCase()])
+    const dest = existing ? existing.name : `a new ${supplierName} supplier order`
+    const msg = `Send ${targetItems.length} item${targetItems.length !== 1 ? 's' : ''} to ${dest}?` +
+      (already.length ? `\n\nAlready on an open supplier order:\n${already.map(i => `• ${i.sku} — ${onOrderBySku[(i.sku || '').trim().toUpperCase()]}`).join('\n')}\n\nSend again anyway?` : '')
+    if (!confirm(msg)) return
+
     setSendingToSO(true)
     setSoResult(null)
     try {
-      // Every send raises its own discrete supplier order, so it groups separately on
-      // /admin/suppliers and can be deleted on its own.
-      const soRef = `so_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-      const soName = `${supplierName} – ${new Date().toLocaleDateString('en-ZA')}`
-      const results = await Promise.all(targetItems.map(item => {
-        const customerQty = item.customers.reduce((sum, c) => sum + c.qty, 0) + (item.extraQty || 0)
+      const lines: any[] = []
+      for (const item of targetItems) {
+        const price = parsePrice(item.wholesalePrice)
+        const currency = (item.wholesaleCurrency || supplier?.preferredCurrency || '').toUpperCase() || undefined
+        const base = { sku: item.sku, description: `${item.sku} – ${item.description}`, brand: item.brand || '', price, currency, source: 'preorder-dashboard' }
+        const custQty = item.customers.reduce((sum, c) => sum + (c.qty || 0), 0)
+        for (const c of item.customers) {
+          if (!(c.qty > 0)) continue
+          lines.push({ ...base, qty: c.qty, clientName: c.name, clientEmail: c.email || '', clientPhone: c.phone || '', quoteNumber: c.linkedDocNumber || '' })
+        }
         const moq = item.minOrderQty ?? 0
-        const totalQty = moq > 0 ? moq : customerQty
-        const rawPrice = parsePrice(item.wholesalePrice)
-        const currency = item.wholesaleCurrency || 'ZAR'
-        const customerLabel = item.customers.length === 1
-          ? item.customers[0].name || '1 customer'
-          : `${item.customers.length} customers`
-        return fetch('/api/admin/backorders', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            clientName: customerLabel,
-            sku: item.sku,
-            description: item.description,
-            brand: item.brand || '',
-            qty: totalQty || 1,
-            price: rawPrice,
-            supplierName,
-            supplierOrderRef: soRef,
-            supplierOrderName: soName,
-            notes: `${currency} ${rawPrice.toFixed(2)} – Pre-Order Dashboard`,
-            source: 'preorder-dashboard',
-          }),
-        })
-      }))
-      const allOk = results.every(r => r.ok)
-      if (allOk) {
-        setSoResult({ docNumber: `${targetItems.length} item${targetItems.length !== 1 ? 's' : ''}` })
-        window.location.href = '/admin/suppliers'
+        const topUp = moq > 0 ? Math.max(0, moq - custQty) : (item.extraQty || 0)
+        if (topUp > 0 || lines.every(l => l.sku !== item.sku)) {
+          lines.push({ ...base, qty: topUp || 1, clientName: '', clientEmail: '', notes: 'Stock — Pre-Order Dashboard' })
+        }
       }
+      const ref = existing ? existing.ref : `so_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+      const name = existing ? existing.name : `${supplierName} – ${new Date().toLocaleDateString('en-ZA')}`
+      const res = await fetch('/api/admin/supplier-orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ supplierOrderRef: ref, supplierOrderName: name, supplierId: supplier?.id || '', supplierName, lines }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data?.error || 'Could not send to Supplier Orders')
+      setSoResult({ docNumber: `${data.added} line${data.added === 1 ? '' : 's'} on ${name}` })
+      setSoTarget(ref)
+      setSelected(new Set())
+      await loadSoLines()
+    } catch (e: any) {
+      window.alert(e?.message || 'Could not send to Supplier Orders')
     } finally { setSendingToSO(false) }
   }
 
@@ -1608,11 +1661,15 @@ export default function SupplierPreOrderPage() {
             👁 View All ({items.length})
           </button>
           <div className="h-4 w-px bg-gray-200"/>
-          <button onClick={handleSendToSO} disabled={sendingToSO} className="text-sm px-3 py-1.5 rounded-lg font-semibold bg-orange-600 text-white hover:bg-orange-700 disabled:opacity-60 whitespace-nowrap transition-colors">
-            {sendingToSO ? 'Creating…' : `📋 Send to SO${selected.size > 0 ? ` (${selected.size})` : ''}`}
+          <select value={soTarget} onChange={e => setSoTarget(e.target.value)} className="text-sm border border-gray-300 rounded-lg px-2 py-1.5 bg-white" title="Supplier order to send to">
+            <option value="new">+ New Supplier Order</option>
+            {openSupplierOrders.map(o => <option key={o.ref} value={o.ref}>{o.name} ({o.lines} lines)</option>)}
+          </select>
+          <button onClick={() => handleSendToSO([...selected])} disabled={sendingToSO || selected.size === 0} title={selected.size === 0 ? 'Tick items first (or use the button on a card)' : undefined} className="text-sm px-3 py-1.5 rounded-lg font-semibold bg-orange-600 text-white hover:bg-orange-700 disabled:opacity-60 whitespace-nowrap transition-colors">
+            {sendingToSO ? 'Sending…' : `📋 Send to Supplier Order${selected.size > 0 ? ` (${selected.size})` : ''}`}
           </button>
-          {soResult && <span className="text-xs text-green-600 font-semibold whitespace-nowrap">✓ {soResult.docNumber}</span>}
-          <button onClick={() => { setSoResult(null); loadItems() }} className="text-sm px-2.5 py-1.5 rounded-lg border border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100 font-medium transition-colors" title="Refresh items">↻</button>
+          {soResult && <span className="text-xs text-green-600 font-semibold whitespace-nowrap">✓ {soResult.docNumber} · <Link href="/admin/suppliers" className="underline">open</Link></span>}
+          <button onClick={() => { setSoResult(null); loadItems(); loadSoLines() }} className="text-sm px-2.5 py-1.5 rounded-lg border border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100 font-medium transition-colors" title="Refresh items">↻</button>
           <span className="ml-auto text-xs text-gray-400">
             {search.trim() ? `${filtered.length} of ${sorted.length}` : `Showing ${(safePage - 1) * PAGE_SIZE + 1}–${Math.min(safePage * PAGE_SIZE, filtered.length)} of ${filtered.length}`}
           </span>
@@ -1643,7 +1700,8 @@ export default function SupplierPreOrderPage() {
               exchangeRates={exchangeRates}
               onSave={handleSave} onDelete={handleDelete} onDuplicate={handleDuplicate}
               onAddOption={handleAddOption} onSendToWorksheet={handleSendToWorksheet}
-              isSelected={selected.has(item.id)} onToggleSelect={toggleSelect} docIndex={docIndex}/>
+              isSelected={selected.has(item.id)} onToggleSelect={toggleSelect} docIndex={docIndex}
+              onSendToSO={id => handleSendToSO([id])} onOrderLabel={onOrderBySku[(item.sku || '').trim().toUpperCase()]}/>
           ))}
         </div>
       )}
