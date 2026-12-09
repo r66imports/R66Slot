@@ -191,6 +191,10 @@ export function candidateSkus(tokens: string[]): string[] {
 /** What the importer stores per car: the parsed page with photos moved to our storage. */
 export interface StoredSlotItCar extends Omit<SlotItCarPage, 'diagrams'> {
   importedAt: string
+  /** The album PDF's spec card (src/lib/slotit-album-specs.ts); null = no card read. */
+  specs?: import('@/lib/slotit-album-specs').SlotItSpecs | null
+  /** When the album was last read, so a backfill skips cars already done. */
+  specsReadAt?: string
   diagrams: (Omit<SlotItDiagram, 'pins'> & {
     /** Our copy (/api/media/slotit/…); sourceImage stays for reference. */
     image: string

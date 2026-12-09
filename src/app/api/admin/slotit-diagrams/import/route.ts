@@ -5,6 +5,7 @@ import {
   parseSlotItCarPage, SLOTIT_DIAGRAM_KEYS,
   type StoredSlotItCar, type SlotItDiagramIndex,
 } from '@/lib/slotit-diagrams-parse'
+import { fetchAlbumSpecs } from '@/lib/slotit-album-specs'
 
 /**
  * POST /api/admin/slotit-diagrams/import?page=1&perPage=10
@@ -161,7 +162,16 @@ export async function POST(req: NextRequest) {
       }
       if (diagrams.length === 0) { skipped.push(`${parsed.code} (no photos copied)`); continue }
 
-      const car: StoredSlotItCar = { ...parsed, diagrams, importedAt: new Date().toISOString() }
+      // The album's spec card — read once per album; a re-import of the same album keeps it.
+      const prev = await blobRead<StoredSlotItCar | null>(SLOTIT_DIAGRAM_KEYS.car(parsed.code), null)
+      let specs = prev && prev.albumPdf === parsed.albumPdf && prev.specs ? prev.specs : null
+      let specsReadAt = specs ? prev?.specsReadAt : undefined
+      if (!specs && parsed.albumPdf) {
+        const got = await fetchAlbumSpecs(parsed.albumPdf)
+        specs = got.specs
+        specsReadAt = new Date().toISOString()
+      }
+      const car: StoredSlotItCar = { ...parsed, diagrams, specs, specsReadAt, importedAt: new Date().toISOString() }
       await blobWrite(SLOTIT_DIAGRAM_KEYS.car(parsed.code), car)
       index.cars[parsed.code] = {
         model: parsed.model,

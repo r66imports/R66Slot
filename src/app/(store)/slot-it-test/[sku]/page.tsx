@@ -149,7 +149,7 @@ export default async function SlotItItemPage({ params }: Props) {
       </div>
 
       {/* Same Slot.it matching parts + diagrams as the product page. */}
-      <SlotItMatchingParts sku={item.sku} brand="Slot.it" mode="store" />
+      <SlotItMatchingParts sku={item.sku} brand="Slot.it" mode="store" template />
 
       <div className="text-center mt-10">
         <Link href="/slot-it-test" className="text-gray-600 hover:text-gray-900 font-medium">← Back to all Slot.it</Link>

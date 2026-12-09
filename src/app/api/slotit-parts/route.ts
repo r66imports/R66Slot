@@ -9,7 +9,8 @@ import {
   type SlotItCarRow,
 } from '@/lib/slotit-parts-match'
 import { blobRead } from '@/lib/blob-storage'
-import { getFitment, type FitAnswer, type FitHow } from '@/lib/slotit-fitment'
+import { getFitment, type FitAnswer, type FitHow, type Fitment } from '@/lib/slotit-fitment'
+import { clientQuoteZAR } from '@/lib/preorder-pricing'
 import {
   candidateSkus, resolveCodes, SLOTIT_DIAGRAM_KEYS,
   type SlotItDiagramIndex, type StoredSlotItCar,
@@ -78,6 +79,40 @@ async function loadDiagram(sku: string): Promise<{ car: StoredSlotItCar; otherLi
   return car ? { car, otherLivery: code !== exact } : null
 }
 
+/** Catalogue category per Slot.it car SKU (Livery Cars / White Kits), filled by liveriesOfType. */
+const liveryCategory = new Map<string, string>()
+
+/**
+ * Every car SKU of one car type we can supply: Slot.it rows in the Supplier
+ * Catalogue plus active Slot.it cars in Inventory. Liveries first, white kits
+ * last, each in SKU order.
+ */
+async function liveriesOfType(fitment: Fitment, type: string): Promise<string[]> {
+  const [rows, prods] = await Promise.all([
+    blobRead<{ sku?: string; brand?: string; category?: string; active?: boolean }[]>('data/supplier-catalogue.json', []),
+    db.query(
+      `SELECT sku FROM products
+        WHERE status = 'active'
+          AND (LOWER(REPLACE(REPLACE(TRIM(brand), '.', ''), ' ', '')) = 'slotit' OR UPPER(TRIM(sku)) LIKE 'SICA%')
+          AND UPPER(TRIM(sku)) ~ '^(SI)?CA[0-9]'`
+    ).catch(() => ({ rows: [] as { sku: string }[] })),
+  ])
+  const out = new Set<string>()
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const s = upper(r?.sku || '')
+    if (!s || r.active === false || !isSlotItBrand(r.brand || '')) continue
+    if (fitment.carTypeForSku(s)?.key !== type) continue
+    out.add(s)
+    if (r.category) liveryCategory.set(s, r.category.trim())
+  }
+  for (const p of prods.rows as { sku: string }[]) {
+    const s = upper(p.sku)
+    if (fitment.carTypeForSku(s)?.key === type) out.add(s)
+  }
+  const kit = (s: string) => (/Z$/.test(s) || /white/i.test(liveryCategory.get(s) || '') ? 1 : 0)
+  return [...out].sort((a, b) => kit(a) - kit(b) || a.localeCompare(b, undefined, { numeric: true }))
+}
+
 /**
  * Storefront answers are cached per SKU for 5 minutes in this server's memory:
  * the lookup loads the whole supplier catalogue, and the answer barely changes
@@ -120,9 +155,10 @@ async function build(req: NextRequest, admin: boolean) {
   const fitRows = !isCar && isSlotItBrand(brand) ? carsUsingPart(CARS, sku) : []
   // Car type <-> parts by Class, built live from the Supplier Catalogue (src/lib/slotit-fitment.ts).
   // Slot.it only — a CA/CH code means nothing on another brand.
-  const fit: FitAnswer = isSlotItBrand(brand) || sku.startsWith('SICA')
-    ? await getFitment().then((f) => f.fitmentFor(sku)).catch((): FitAnswer => ({ kind: 'unknown' }))
-    : { kind: 'unknown' }
+  const fitment: Fitment | null = isSlotItBrand(brand) || sku.startsWith('SICA')
+    ? await getFitment().catch(() => null)
+    : null
+  const fit: FitAnswer = fitment ? fitment.fitmentFor(sku) : { kind: 'unknown' }
 
   try {
     const found = isCar ? await loadDiagram(sku) : null
@@ -140,7 +176,10 @@ async function build(req: NextRequest, admin: boolean) {
       // Diagram pin codes are hyphen tokens; look up every join they could make.
       const pinTokens = found ? found.car.diagrams.flatMap((d) => d.pins.map((p) => p.tokens)) : []
       const fitSkus = fit.kind === 'car' ? [...fit.groups.flatMap((g) => g.skus), ...fit.universal] : []
-      const lookup = [...new Set([...groups.flatMap((g) => g.skus), ...pinTokens.flatMap(candidateSkus), ...fitSkus])]
+      // Every livery of this car type we can supply — the Supplier Catalogue's Slot.it
+      // cars (Livery Cars + White Kits from Slotcar Supply) and any in Inventory.
+      const liverySkus = fit.kind === 'car' && fitment ? await liveriesOfType(fitment, fit.type) : []
+      const lookup = [...new Set([...groups.flatMap((g) => g.skus), ...pinTokens.flatMap(candidateSkus), ...fitSkus, ...liverySkus])]
       const [prodRes, merged] = await Promise.all([
         db.query(
           `SELECT id, sku, title, price, discount_pct, quantity, image_url, images, status
@@ -204,6 +243,11 @@ async function build(req: NextRequest, admin: boolean) {
         const m = cat.get(code)
         const visible = !!p && (admin || p.status === 'active')
         const qty = visible ? Math.max(0, Number(p!.quantity) || 0) : 0
+        // Catalogue-only: the one Rand price a client is quoted (what the
+        // /slot-it-test item page already shows) — never wholesale or MSRP.
+        const quote = !visible && m && m.priceSource !== 'unpriced'
+          ? clientQuoteZAR({ qtyAvailable: m.qtyAvailable, retailZAR: m.retailZAR, estRetailZAR: m.estRetailZAR })
+          : { amount: 0, basis: 'estimate' as const }
         const base = {
           sku: code,
           title: (visible ? p!.title : '') || m?.description || '',
@@ -212,6 +256,10 @@ async function build(req: NextRequest, admin: boolean) {
           qty,
           imageUrl: (visible ? firstImage(p!) : '') || m?.imageUrl || '',
           inStock: qty > 0,
+          /** In the Supplier Catalogue, so it can go on a Supplier Pre Order. */
+          orderable: !visible && !!m,
+          quote: Math.round(quote.amount * 100) / 100,
+          quoteBasis: quote.basis,
         }
         if (!admin) return base
         return {
@@ -228,6 +276,7 @@ async function build(req: NextRequest, admin: boolean) {
         carType: fit.kind === 'car' ? { type: fit.type, class: fit.class } : null,
         cars: carRows.map((c) => ({ model: c.model, carCode: c.carCode, note: c.note || '', pages: c.cataloguePages })),
         groups: groups.map((g) => ({ key: g.key, label: g.label, items: g.skus.map(item) })),
+        liveries: liverySkus.map(item).map((it, i) => ({ ...it, category: liveryCategory.get(liverySkus[i]) || '' })),
         diagram: found
           ? {
               code: found.car.code,
@@ -236,6 +285,7 @@ async function build(req: NextRequest, admin: boolean) {
               sourceUrl: found.car.sourceUrl,
               albumPdf: found.car.albumPdf,
               otherLivery: found.otherLivery,
+              specs: found.car.specs || null,
               diagrams,
             }
           : null,
