@@ -68,6 +68,8 @@ interface LineItem {
   _stockQty?: number
   _backorder?: boolean
   _backorderSent?: boolean
+  /** This quote line has been put on a Supplier Order. */
+  _soSent?: boolean
   _service?: boolean
   _serviceType?: string
   _serviceCost?: number
@@ -1474,8 +1476,12 @@ function CreateDocumentModal({
   // ── Add to Supplier Order (Quotes only) ──────────────────────────────────
   // Ticking this pushes every line on the quote to /admin/suppliers as backorder lines,
   // either onto an existing supplier order (shared supplierOrderRef) or a brand new one.
-  const [addToSupplierOrder, setAddToSupplierOrder] = useState<boolean>(!!(editDoc as any)?.supplierOrderSent)
-  const [soSent, setSoSent] = useState<boolean>(!!(editDoc as any)?.supplierOrderSent)
+  // Older quotes were sent whole and carry only the document flag — every line counts as sent.
+  const legacySoSent = !!(editDoc as any)?.supplierOrderSent && !((editDoc as any)?.lineItems || []).some((l: any) => l._soSent)
+  const [addToSupplierOrder, setAddToSupplierOrder] = useState<boolean>(false)
+  const [soSent] = useState<boolean>(legacySoSent)
+  /** Line ids ticked to go to the supplier order on save. Starts with every unsent line. */
+  const [soPick, setSoPick] = useState<Set<string> | null>(null)
   const [soSuppliers, setSoSuppliers] = useState<{ id: string; name: string }[]>([])
   const [soOpenOrders, setSoOpenOrders] = useState<{ ref: string; name: string; supplierName: string; lines: number }[]>([])
   const [soSupplierId, setSoSupplierId] = useState<string>('')
@@ -1486,6 +1492,8 @@ function CreateDocumentModal({
   const [soReloadKey, setSoReloadKey] = useState(0)
   const soSupplierName = soSuppliers.find((s) => s.id === soSupplierId)?.name || ''
   const soExistingForSupplier = soOpenOrders.filter((o) => o.supplierName === soSupplierName)
+  const soUnsent = lineItems.filter((li) => !li._soSent && !li._service && (li.description || '').trim())
+  const soPicked = soUnsent.filter((li) => (soPick ? soPick.has(li.id) : true))
 
   // Load suppliers + the currently open supplier orders the first time the tick box is used
   useEffect(() => {
@@ -1594,7 +1602,8 @@ function CreateDocumentModal({
     if (!form.docNumber.trim()) { setError('Document number is required'); return }
     const sendingToSO = isQuote && addToSupplierOrder && !soSent
     if (sendingToSO && !soSupplierName) { setError('Select a supplier for the supplier order'); return }
-    if (sendingToSO && lineItems.length === 0) { setError('Add at least one line item before sending to a supplier order'); return }
+    if (sendingToSO && soPicked.length === 0) { setError('Tick at least one SKU to send to the supplier order'); return }
+    const soPickedIds = new Set(sendingToSO ? soPicked.map((li) => li.id) : [])
     setSaving(true)
     setError('')
     try {
@@ -1609,7 +1618,11 @@ function CreateDocumentModal({
         : null
       const toSendBO = isQuote ? lineItems.filter(li => li._backorder && !li._backorderSent) : []
       const savedLineItems = isQuote
-        ? lineItems.map(li => (li._backorder && !li._backorderSent) ? { ...li, _backorderSent: true } : li)
+        ? lineItems.map(li => {
+            let n = (li._backorder && !li._backorderSent) ? { ...li, _backorderSent: true } : li
+            if (soPickedIds.has(li.id)) n = { ...n, _soSent: true }
+            return n
+          })
         : lineItems
       const url = editDoc
         ? `/api/admin/orders/documents/${editDoc.id}`
@@ -1644,7 +1657,7 @@ function CreateDocumentModal({
               // Priced server-side at the supplier's wholesale, in the supplier's
               // currency — never the quote's Rand cost/selling price.
               priceFrom: 'wholesale',
-              lines: lineItems.map(li => {
+              lines: lineItems.filter(li => soPickedIds.has(li.id)).map(li => {
                 const { sku } = splitSkuTitle(li.description || '')
                 return {
                   sku: sku || '',
@@ -1664,7 +1677,10 @@ function CreateDocumentModal({
             setError('Document saved, but sending to the supplier order failed — try again')
             return
           }
-          setSoSent(true)
+          // Lines now carry _soSent; anything still unsent can go on a later save.
+          setLineItems(savedLineItems)
+          setAddToSupplierOrder(false)
+          setSoPick(null)
         }
         if (toSendBO.length > 0) {
           Promise.allSettled(toSendBO.map(li => {
@@ -1782,20 +1798,51 @@ function CreateDocumentModal({
                 <input
                   type="checkbox"
                   checked={addToSupplierOrder}
-                  disabled={soSent}
+                  disabled={soSent || soUnsent.length === 0}
                   onChange={(e) => setAddToSupplierOrder(e.target.checked)}
                   className={`w-4 h-4 rounded accent-indigo-600 ${soSent ? 'cursor-not-allowed opacity-70' : ''}`}
                 />
                 <div>
                   <span className="text-sm font-semibold text-indigo-700">Add to Supplier Order</span>
-                  {soSent
-                    ? <span className="text-xs text-green-600 font-semibold ml-2">✓ Sent to Supplier Orders</span>
-                    : <span className="text-xs text-gray-500 ml-2">Sends every line on this Quote to Supplier Orders on save</span>}
+                  {soSent || (soUnsent.length === 0 && lineItems.some((li) => li._soSent))
+                    ? <span className="text-xs text-green-600 font-semibold ml-2">✓ All SKUs sent to Supplier Orders</span>
+                    : lineItems.some((li) => li._soSent)
+                      ? <span className="text-xs text-gray-500 ml-2">{lineItems.filter((li) => li._soSent).length} sent · tick the SKUs to send on save</span>
+                      : <span className="text-xs text-gray-500 ml-2">Tick the SKUs to send to Supplier Orders on save</span>}
                 </div>
               </label>
 
               {addToSupplierOrder && !soSent && (
                 <div className="px-4 pb-4 space-y-3 border-t border-indigo-200 pt-3">
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-semibold text-gray-500">SKUs to send ({soPicked.length} of {soUnsent.length})</label>
+                      <span className="text-xs space-x-2">
+                        <button type="button" className="text-indigo-600 hover:underline" onClick={() => setSoPick(new Set(soUnsent.map((li) => li.id)))}>All</button>
+                        <button type="button" className="text-indigo-600 hover:underline" onClick={() => setSoPick(new Set())}>None</button>
+                      </span>
+                    </div>
+                    <div className="bg-white border border-gray-200 rounded-lg divide-y divide-gray-100 max-h-56 overflow-y-auto">
+                      {lineItems.filter((li) => !li._service && (li.description || '').trim()).map((li) => (
+                        <label key={li.id} className={`flex items-center gap-2 px-3 py-1.5 text-sm ${li._soSent ? 'text-gray-400' : 'cursor-pointer'}`}>
+                          <input
+                            type="checkbox"
+                            disabled={!!li._soSent}
+                            checked={!!li._soSent || (soPick ? soPick.has(li.id) : true)}
+                            onChange={(e) => setSoPick((prev) => {
+                              const next = new Set(prev ?? soUnsent.map((x) => x.id))
+                              if (e.target.checked) next.add(li.id); else next.delete(li.id)
+                              return next
+                            })}
+                            className="w-4 h-4 accent-indigo-600"
+                          />
+                          <span className="flex-1 truncate">{li.description}</span>
+                          <span className="text-xs text-gray-500">× {li.qty}</span>
+                          {li._soSent && <span className="text-[10px] uppercase text-green-700 font-semibold">sent</span>}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
                   <div>
                     <label className="text-xs font-semibold text-gray-500 mb-1 block">Supplier *</label>
                     <select

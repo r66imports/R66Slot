@@ -85,6 +85,10 @@ export async function DELETE(request: Request) {
           supplierOrderRef: undefined,
           supplierOrderName: undefined,
           supplierOrderSupplier: undefined,
+          // Per-line "sent" marks go too, so those SKUs can be sent again.
+          ...(Array.isArray((d as any).lineItems)
+            ? { lineItems: (d as any).lineItems.map(({ _soSent, ...li }: any) => li) }
+            : {}),
           updatedAt: new Date().toISOString(),
         })
         unstamped++
