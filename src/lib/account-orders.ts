@@ -1,11 +1,14 @@
 import { blobRead } from '@/lib/blob-storage'
 import { DEPOSIT_SHORTFALL_TOLERANCE } from '@/lib/payment-math'
+import { lineSku, sameSku } from '@/lib/line-sku'
 
 export interface AccountItem {
   sku: string
   description: string
   qty: number
   price: number
+  /** ETA posted on the Pre-Order Dashboard for this car (document lines only). */
+  eta?: string
 }
 
 export interface AccountEntry {
@@ -115,13 +118,15 @@ export async function buildAccountEntries(customerId: string | undefined, email:
       const paid = Number(d.amountPaid || 0)
       const short = Math.round((depositRequired - paid) * 100) / 100
       // ETA as posted on the Pre-Order Dashboard for every dashboard item linked to this document
-      const etas = Array.from(new Set(
-        (Array.isArray(dashboardItems) ? dashboardItems : [])
-          .filter((item: any) => (item.customers || []).some((c: any) =>
-            (c.linkedDocId && c.linkedDocId === d.id) || (c.linkedDocNumber && c.linkedDocNumber === d.docNumber)))
-          .map((item: any) => String(item.eta || '').trim())
-          .filter(Boolean)
-      ))
+      const linkedItems = (Array.isArray(dashboardItems) ? dashboardItems : []).filter((item: any) => (item.customers || []).some((c: any) =>
+        (c.linkedDocId && c.linkedDocId === d.id) || (c.linkedDocNumber && c.linkedDocNumber === d.docNumber)))
+      const etas = Array.from(new Set(linkedItems.map((item: any) => String(item.eta || '').trim()).filter(Boolean)))
+      // Per car: match each line to its linked dashboard item by SKU (line-sku reader)
+      const lineEta = (li: any): string => {
+        const sku = lineSku(li)
+        const hit = sku ? linkedItems.find((item: any) => sameSku(item.sku, sku)) : undefined
+        return hit ? String(hit.eta || '').trim() : ''
+      }
       return {
         id: d.id,
         ref: d.docNumber || d.id?.slice(-8).toUpperCase(),
@@ -142,6 +147,7 @@ export async function buildAccountEntries(customerId: string | undefined, email:
           description: i.description || '',
           qty: Number(i.qty || 1),
           price: Number(i.unitPrice || i.price || 0),
+          eta: lineEta(i),
         })),
       }
     }),

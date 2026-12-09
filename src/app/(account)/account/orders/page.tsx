@@ -362,11 +362,18 @@ export default function OrdersPage() {
                         )}
                       </div>
                       <p className="text-sm text-gray-500 mt-0.5 truncate">{itemSummary}</p>
-                      {/* Quotes: ETA as posted on the Pre-Order Dashboard */}
-                      {entry.eta && entry.status !== 'archived' && (
-                        <div className="mt-1">
-                          <span className="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full font-medium">ETA: {entry.eta}</span>
-                        </div>
+                      {/* Quotes: ETA per car, as posted on the Pre-Order Dashboard */}
+                      {entry.status !== 'archived' && entry.items.some(i => i.eta) && (
+                        <ul className="mt-1.5 space-y-1">
+                          {entry.items.map((i, n) => (
+                            <li key={n} className="flex items-center justify-between gap-2 text-xs">
+                              <span className="text-gray-600 truncate">{i.qty > 1 ? `${i.qty} × ` : ''}{i.description || i.sku}</span>
+                              {i.eta
+                                ? <span className="flex-shrink-0 bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full font-medium">ETA: {i.eta}</span>
+                                : <span className="flex-shrink-0 text-gray-400">ETA TBC</span>}
+                            </li>
+                          ))}
+                        </ul>
                       )}
                       <p className="text-xs text-gray-400 mt-0.5">
                         {new Date(entry.date).toLocaleDateString('en-ZA', { day: '2-digit', month: 'short', year: 'numeric' })}
