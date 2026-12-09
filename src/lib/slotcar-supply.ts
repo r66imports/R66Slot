@@ -184,7 +184,8 @@ export async function lookupSku(session: ScsSession, sku: string): Promise<ScsLo
   for (const q of scsCodeVariants(sku)) {
     const r = await searchOne(session, sku, q, wanted)
     if (r.hit || r.noPricesOnPage) return r
-    last = last ? { ...last, others: [...new Set([...last.others, ...r.others])] } : r
+    const prev: ScsLookup | null = last
+    last = prev ? { ...prev, others: [...new Set([...prev.others, ...r.others])] } : r
   }
   return last || { sku, hit: null, others: [], snippet: '', noPricesOnPage: false }
 }
