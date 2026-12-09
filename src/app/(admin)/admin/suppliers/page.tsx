@@ -421,6 +421,25 @@ export default function SuppliersNetworkPage() {
     return acc
   }, {})
 
+  /** Delete one line from a supplier order (either store). The order itself stays. */
+  async function deleteLine(b: Backorder) {
+    if (!confirm(`Delete ${b.sku} × ${b.qty}${b.clientName ? ` (${b.clientName})` : ''} from this supplier order?`)) return
+    try {
+      const res = await fetch('/api/admin/suppliers/orders', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        // ids only, no ref — so linked quotes are NOT un-stamped for a single line.
+        body: JSON.stringify({ ids: [b.id] }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data?.error || 'Delete failed')
+    } catch (e: any) {
+      window.alert(e?.message || 'Delete failed')
+    } finally {
+      await loadBackorders()
+    }
+  }
+
   /** Merge one supplier order (its lines on screen) into another of the same supplier. */
   async function mergeOrder(from: { ref: string; label: string; items: Backorder[] }, into: { ref: string; label: string }) {
     if (!confirm(`Merge "${from.label}" (${from.items.length} lines) into "${into.label}"?
@@ -1100,7 +1119,7 @@ The lines move onto ${into.label}; "${from.label}" disappears.`)) return
                         </div>
                         {/* Collapsible table */}
                         {isOpen && (
-                          <BackorderTable backorders={items} />
+                          <BackorderTable backorders={items} onDeleteLine={deleteLine} />
                         )}
                       </div>
                     )
@@ -1549,8 +1568,11 @@ function fmtPrice(price: number, currency: string | null): string {
 
 function BackorderTable({
   backorders,
+  onDeleteLine,
 }: {
   backorders: Backorder[]
+  /** Remove one line from the supplier order. */
+  onDeleteLine?: (b: Backorder) => void
 }) {
   const subtotalQty = backorders.reduce((s, b) => s + b.qty, 0)
   const currencies = Array.from(new Set(backorders.map(b => rowCurrency(b))))
@@ -1571,6 +1593,7 @@ function BackorderTable({
               <th className="text-center px-3 py-2.5 text-xs font-medium text-gray-500">Qty</th>
               <th className="text-right px-5 py-2.5 text-xs font-medium text-gray-500">Unit Price</th>
               <th className="text-right px-5 py-2.5 text-xs font-medium text-gray-500">Total</th>
+              {onDeleteLine && <th className="px-3 py-2.5 w-8"><span className="sr-only">Delete</span></th>}
             </tr>
           </thead>
           <tbody>
@@ -1592,6 +1615,19 @@ function BackorderTable({
                   <td className="px-5 py-3 text-right font-medium text-gray-900">
                     {b.price > 0 ? fmtPrice(b.qty * b.price, cur) : '—'}
                   </td>
+                  {onDeleteLine && (
+                    <td className="px-3 py-3 text-center">
+                      <button
+                        type="button"
+                        onClick={() => onDeleteLine(b)}
+                        title={`Delete ${b.sku} from this order`}
+                        aria-label={`Delete ${b.sku}`}
+                        className="text-gray-400 hover:text-red-600"
+                      >
+                        🗑
+                      </button>
+                    </td>
+                  )}
                 </tr>
               )
             })}
@@ -1604,6 +1640,7 @@ function BackorderTable({
               <td className="px-5 py-2.5 text-right text-xs font-bold text-gray-900">
                 {fmtPrice(subtotalValue, singleCurrency)}
               </td>
+              {onDeleteLine && <td />}
             </tr>
           </tfoot>
         </table>
