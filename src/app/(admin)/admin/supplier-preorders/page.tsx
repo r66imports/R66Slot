@@ -81,6 +81,10 @@ export default function SupplierPreOrdersAdminPage() {
   const [selected, setSelected] = useState<string[]>([])
   const [mergeRef, setMergeRef] = useState('')
   const [quoteTarget, setQuoteTarget] = useState<Record<string, string>>({})
+  /** Per request: line ids ticked to send to an invoice / sales order. */
+  const [ticked, setTicked] = useState<Record<string, string[]>>({})
+  /** Per request: where the ticked lines go — a doc id, or 'new-invoice' / 'new-salesorder'. */
+  const [tickTarget, setTickTarget] = useState<Record<string, string>>({})
   // Stock Purchase Analyser pop-up and the pre orders sent to it.
   const [analyserOpen, setAnalyserOpen] = useState(false)
   const [analyserIds, setAnalyserIds] = useState<string[]>([])
@@ -596,7 +600,7 @@ export default function SupplierPreOrdersAdminPage() {
    * rest stays on the request for the supplier (same line id, reduced qty).
    * Available stock is shared across lines of the same SKU.
    */
-  const stockSplit = (order: Order) => {
+  const stockSplit = (order: Order, onlyIds?: Set<string>) => {
     const active = order.lines.filter((l) => l.status !== 'rejected')
     const inStock: PricedLine[] = []
     const short: PricedLine[] = []
@@ -606,7 +610,8 @@ export default function SupplierPreOrdersAdminPage() {
       const inf = skuInfo[k]
       if (!left.has(k)) left.set(k, inf?.inInventory ? Math.max(0, inf.qtyAvailable || 0) : 0)
       const avail = left.get(k) || 0
-      const take = l.qty > 0 ? Math.min(avail, l.qty) : 0
+      // Unticked lines (when sending ticked only) stay on the request untouched.
+      const take = l.qty > 0 && (!onlyIds || onlyIds.has(l.id)) ? Math.min(avail, l.qty) : 0
       left.set(k, avail - take)
       if (take > 0) inStock.push(take === l.qty ? l : { ...l, qty: take })
       if (l.qty - take > 0) short.push(take > 0 ? { ...l, qty: l.qty - take } : l)
@@ -626,9 +631,10 @@ export default function SupplierPreOrdersAdminPage() {
   const sendToStockDoc = async (
     order: Order,
     type: 'invoice' | 'salesorder',
-    targetId?: string
+    targetId?: string,
+    onlyIds?: Set<string>
   ) => {
-    const { inStock, short } = stockSplit(order)
+    const { inStock, short } = stockSplit(order, onlyIds)
     if (inStock.length === 0) {
       setNote({
         kind: 'err',
@@ -857,6 +863,35 @@ export default function SupplierPreOrdersAdminPage() {
    * (sendToStockDoc) — appending a not-yet-ordered line to one would deduct
    * inventory for goods that do not exist, which Rule 59 forbids.
    */
+  /** A line can be ticked to send only when the shelf has some of it. */
+  const canTick = (l: PricedLine) => {
+    const inf = skuInfo[l.sku.trim().toUpperCase()]
+    return l.status !== 'rejected' && !!inf?.inInventory && (inf.qtyAvailable || 0) > 0
+  }
+
+  /** The client's newest open invoice, else a new one. */
+  const defaultTickTarget = (order: Order) => {
+    const inv = openDocsFor(order)
+      .filter((d) => d.type === 'invoice')
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0]
+    return inv ? inv.id : 'new-invoice'
+  }
+
+  /** Send the ticked lines to the chosen invoice / sales order (or a new one). */
+  const sendTicked = async (order: Order) => {
+    const ids = new Set((ticked[order.id] || []).filter((id) => order.lines.some((l) => l.id === id)))
+    if (ids.size === 0) return
+    const target = tickTarget[order.id] || defaultTickTarget(order)
+    if (target === 'new-invoice') await sendToStockDoc(order, 'invoice', undefined, ids)
+    else if (target === 'new-salesorder') await sendToStockDoc(order, 'salesorder', undefined, ids)
+    else {
+      const d = docById.get(target)
+      if (!d || (d.type !== 'invoice' && d.type !== 'salesorder')) return
+      await sendToStockDoc(order, d.type, d.id, ids)
+    }
+    setTicked((p) => ({ ...p, [order.id]: [] }))
+  }
+
   const openDocsFor = (order: Order) => {
     const email = (order.clientEmail || '').toLowerCase()
     return docs.filter(
@@ -1211,6 +1246,9 @@ export default function SupplierPreOrdersAdminPage() {
                           <table className="min-w-full text-sm">
                             <thead>
                               <tr className="text-left text-xs uppercase tracking-wide text-gray-500 border-b border-gray-200">
+                                <th className="py-2 pr-2 font-medium" title="Tick in-stock items to send to an invoice">
+                                  Send
+                                </th>
                                 <th className="py-2 pr-3 font-medium">Brand</th>
                                 <th className="py-2 pr-2 font-medium sr-only">Photo</th>
                                 <th className="py-2 pr-3 font-medium">SKU</th>
@@ -1253,6 +1291,22 @@ export default function SupplierPreOrdersAdminPage() {
                                     key={l.id}
                                     className={l.status === 'rejected' ? 'opacity-40' : undefined}
                                   >
+                                    <td className="py-2 pr-2 text-center">
+                                      {tab === 'open' && canTick(l) && (
+                                        <input
+                                          type="checkbox"
+                                          checked={(ticked[order.id] || []).includes(l.id)}
+                                          onChange={(e) =>
+                                            setTicked((p) => {
+                                              const cur = (p[order.id] || []).filter((id) => id !== l.id)
+                                              return { ...p, [order.id]: e.target.checked ? [...cur, l.id] : cur }
+                                            })
+                                          }
+                                          className="w-4 h-4 accent-blue-600"
+                                          aria-label={`Send ${l.sku} to an invoice`}
+                                        />
+                                      )}
+                                    </td>
                                     <td className="py-2 pr-3 text-gray-600">{l.brand}</td>
                                     <td className="py-2 pr-2">
                                       <SkuThumb
@@ -1476,6 +1530,45 @@ export default function SupplierPreOrdersAdminPage() {
                               balance <strong>{formatZAR(pay.balance)}</strong>
                             </span>
                             <span className={pay.tone}>{pay.label}</span>
+                          </div>
+                        )}
+
+                        {/* Send ticked in-stock items to an invoice */}
+                        {tab === 'open' && order.lines.some(canTick) && (
+                          <div className="flex flex-wrap items-center gap-2 bg-blue-50 border border-blue-200 rounded-md px-3 py-2 text-sm">
+                            <span className="text-blue-900 font-medium">
+                              Send {(ticked[order.id] || []).length} ticked to
+                            </span>
+                            <select
+                              value={tickTarget[order.id] || defaultTickTarget(order)}
+                              onChange={(e) => setTickTarget((p) => ({ ...p, [order.id]: e.target.value }))}
+                              className="px-2 py-1.5 border border-gray-300 rounded-md bg-white"
+                            >
+                              {openDocsFor(order)
+                                .filter((d) => d.type === 'invoice')
+                                .map((d) => (
+                                  <option key={d.id} value={d.id}>
+                                    {d.docNumber} · {d.date} · {d.lineItems?.length || 0} lines
+                                  </option>
+                                ))}
+                              <option value="new-invoice">+ New Invoice</option>
+                              {openDocsFor(order)
+                                .filter((d) => d.type === 'salesorder')
+                                .map((d) => (
+                                  <option key={d.id} value={d.id}>
+                                    {d.docNumber} (Sales Order) · {d.date}
+                                  </option>
+                                ))}
+                              <option value="new-salesorder">+ New Sales Order</option>
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => sendTicked(order)}
+                              disabled={busy || (ticked[order.id] || []).length === 0}
+                              className="px-3 py-1.5 font-medium rounded-md bg-blue-600 text-white disabled:opacity-40"
+                            >
+                              Send
+                            </button>
                           </div>
                         )}
 
