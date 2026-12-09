@@ -178,7 +178,7 @@ export function scsCodeVariants(sku: string): string[] {
  * spellings (scsCodeVariants) — counts.
  */
 export async function lookupSku(session: ScsSession, sku: string): Promise<ScsLookup> {
-  let last: ScsLookup | null = null
+  let last = null as ScsLookup | null
   const wanted = new Set(scsCodeVariants(sku).map(norm))
   // Ours first; another spelling is only searched when ours finds nothing.
   for (const q of scsCodeVariants(sku)) {
