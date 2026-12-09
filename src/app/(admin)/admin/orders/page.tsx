@@ -1163,6 +1163,7 @@ function CreateDocumentModal({
   onClose,
   onRecordInlinePayment,
   onDocumentUpdated,
+  openSupplierOrder = false,
 }: {
   docType: DocType
   template: OrderTemplate
@@ -1176,6 +1177,8 @@ function CreateDocumentModal({
   onClose: () => void
   onRecordInlinePayment?: (amountPaid: number, paymentMethod: string, notes: string) => Promise<void>
   onDocumentUpdated?: (doc: OrderDocument) => void
+  /** Open with Add to Supplier Order ticked and scrolled into view (Actions → Send to Supplier Order). */
+  openSupplierOrder?: boolean
 }) {
   type InlineMethod = 'EFT' | 'Cash' | 'Card'
   const cfg = TAB_CFG[docType === 'quote' ? 'quotes' : docType === 'salesorder' ? 'salesorders' : 'invoices']
@@ -1478,7 +1481,11 @@ function CreateDocumentModal({
   // either onto an existing supplier order (shared supplierOrderRef) or a brand new one.
   // Older quotes were sent whole and carry only the document flag — every line counts as sent.
   const legacySoSent = !!(editDoc as any)?.supplierOrderSent && !((editDoc as any)?.lineItems || []).some((l: any) => l._soSent)
-  const [addToSupplierOrder, setAddToSupplierOrder] = useState<boolean>(false)
+  const [addToSupplierOrder, setAddToSupplierOrder] = useState<boolean>(openSupplierOrder && !legacySoSent)
+  const soBoxRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (openSupplierOrder) setTimeout(() => soBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150)
+  }, [openSupplierOrder])
   const [soSent] = useState<boolean>(legacySoSent)
   /** Line ids ticked to go to the supplier order on save. Starts with every unsent line. */
   const [soPick, setSoPick] = useState<Set<string> | null>(null)
@@ -1793,7 +1800,7 @@ function CreateDocumentModal({
 
           {/* Add to Supplier Order — Quotes only. Sends every line to /admin/suppliers. */}
           {docType === 'quote' && (
-            <div className={`rounded-xl border-2 transition-colors ${addToSupplierOrder ? 'border-indigo-400 bg-indigo-50' : 'border-gray-200 hover:border-indigo-300'}`}>
+            <div ref={soBoxRef} className={`rounded-xl border-2 transition-colors ${addToSupplierOrder ? 'border-indigo-400 bg-indigo-50' : 'border-gray-200 hover:border-indigo-300'}`}>
               <label className="flex items-center gap-3 cursor-pointer select-none px-4 py-3">
                 <input
                   type="checkbox"
@@ -3652,6 +3659,9 @@ function OrdersPageInner() {
   const [viewData, setViewData] = useState<DocViewData | null>(null)
   const [allBankAccounts, setAllBankAccounts] = useState<BankAccount[]>([])
   const [editDocState, setEditDocState] = useState<OrderDocument | null>(null)
+  /** Edit form opened from Actions → Send to Supplier Order. Cleared when the form closes. */
+  const [editOpenSO, setEditOpenSO] = useState(false)
+  useEffect(() => { if (!editDocState) setEditOpenSO(false) }, [editDocState])
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<{ label: string; onConfirm: () => void | Promise<void> } | null>(null)
   const [checkedBoIds, setCheckedBoIds] = useState<Set<string>>(new Set())
@@ -5865,8 +5875,14 @@ function OrdersPageInner() {
                             {
                               label: 'Edit',
                               icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>,
-                              onClick: () => setEditDocState(doc),
+                              onClick: () => { setEditOpenSO(false); setEditDocState(doc) },
                             },
+                            ...(doc.type === 'quote' ? [{
+                              label: '📋 Send to Supplier Order',
+                              icon: <span className="w-4 h-4 inline-block" />,
+                              className: 'text-indigo-700',
+                              onClick: () => { setEditOpenSO(true); setEditDocState(doc) },
+                            }] : []),
                             { label: 'View', icon: <IconView />, onClick: () => viewDocument(doc) },
                             { label: 'Print', icon: <IconPrint />, onClick: () => { const ba = (doc as any).bankAccountId ? allBankAccounts.find((b: BankAccount) => b.id === (doc as any).bankAccountId) : undefined; doPrint(docToViewData(doc), template, ba) } },
                             { label: 'Email', icon: <IconEmail />, onClick: async () => {
@@ -6109,6 +6125,7 @@ function OrdersPageInner() {
           template={template}
           clients={clients}
           editDoc={editDocState}
+          openSupplierOrder={editOpenSO}
           shippingEnabled={shippingEnabled}
           stockDeductionEnabled={stockDeductionEnabled}
           onCreated={(updated) => {
