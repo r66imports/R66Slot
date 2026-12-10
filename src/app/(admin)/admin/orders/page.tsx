@@ -2093,22 +2093,35 @@ function CreateDocumentModal({
                             )}
                           </td>
                           <td className="px-2 py-1">
+                            {(() => {
+                              // Stock-limit cap. A deducted SO/INV already holds its saved units off
+                              // the book, so this line may go up to its current qty plus whatever is
+                              // free after Save — capping at the saved In stock alone snapped any
+                              // edit to 0 when In stock was 0. Lowering a line is always allowed.
+                              const capOn = !isQuote && enforceStockLimit && li._stockQty !== undefined
+                              const qtyMax = !capOn ? Infinity
+                                : docDeducted ? (Number(li.qty) || 0) + li._stockQty! + liveShift(lineSku(li))
+                                : li._stockQty!
+                              return (
                             <input
                               type="number"
                               min={1}
-                              max={!isQuote && enforceStockLimit && li._stockQty !== undefined ? li._stockQty : undefined}
-                              className={`w-full px-2 py-1.5 text-sm text-right rounded focus:outline-none focus:bg-blue-50 ${!isQuote && enforceStockLimit && li._stockQty !== undefined && li.qty >= li._stockQty ? 'text-red-600 bg-red-50' : ''}`}
+                              max={capOn ? Math.max(1, qtyMax) : undefined}
+                              className={`w-full px-2 py-1.5 text-sm text-right rounded focus:outline-none focus:bg-blue-50 ${capOn && li.qty >= qtyMax ? 'text-red-600 bg-red-50' : ''}`}
                               value={li.qty}
                               onChange={(e) => {
                                 const v = Number(e.target.value)
-                                const max = !isQuote && enforceStockLimit && li._stockQty !== undefined ? li._stockQty : Infinity
-                                updateLine(li.id, 'qty', Math.min(v, max))
+                                const prev = Number(li.qty) || 0
+                                // Never block a reduction; only increases are held to the cap.
+                                const next = v <= prev ? v : Math.min(v, Math.max(prev, qtyMax))
+                                updateLine(li.id, 'qty', Math.max(1, next))
                               }}
                             />
+                              ) })()}
                             {li._stockQty !== undefined && (() => { const sh = liveShift(lineSku(li)); const live = li._stockQty + sh; return (
                               <div className="flex items-center justify-end gap-1.5 mt-0.5 text-xs whitespace-nowrap">
                                 <span
-                                  className={live < 0 || (!isQuote && enforceStockLimit && li.qty >= li._stockQty) ? 'text-red-500 font-medium' : sh ? 'text-amber-700 font-semibold' : 'text-gray-500'}
+                                  className={live < 0 || (!isQuote && enforceStockLimit && (docDeducted ? live <= 0 : li.qty >= li._stockQty)) ?'text-red-500 font-medium' : sh ? 'text-amber-700 font-semibold' : 'text-gray-500'}
                                   title={sh ? `Saved ${li._stockQty} — ${sh > 0 ? sh + ' go back' : -sh + ' come off'} on Save` : !isQuote && docDeducted ? 'Stock on hand after this document' : 'Stock on hand'}
                                 >
                                   In stock {live}{sh ? ' after Save' : ''}
