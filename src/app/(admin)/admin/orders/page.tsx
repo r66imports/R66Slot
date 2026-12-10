@@ -1187,14 +1187,17 @@ function CreateDocumentModal({
   // that are NOT yet off the book (document has not deducted), added back to a shelf
   // count taken after picking. A deducted SO/INV already took them off — nothing to add.
   const [adjustLine, setAdjustLine] = useState<{ sku: string; pickedQty?: number } | null>(null)
-  const docDeducted = !!(editDoc as any)?.stockDeducted
+  // The document as last saved. Starts as editDoc; a keep-open save (from the Stock
+  // Adjustment box) moves it forward so "after Save" figures restart from the new save.
+  const [savedBase, setSavedBase] = useState<OrderDocument | undefined>(editDoc)
+  const docDeducted = !!(savedBase as any)?.stockDeducted
   // A deducted document puts back (or takes) the difference between its saved and current
   // lines on Save. Each line's "In stock" shows the figure after Save, the same rule as the
   // Stock Adjustment box, so the two never disagree while edits are unsaved.
   const liveShift = (sku: string) => {
     if (isQuote || !docDeducted || !sku) return 0
     const sum = (items: any[]) => items.reduce((a, l) => sameSku(lineSku(l), sku) ? a + (Number(l.qty) || 0) : a, 0)
-    return sum(((editDoc as any)?.lineItems || []) as any[]) - sum(lineItems)
+    return sum(((savedBase as any)?.lineItems || []) as any[]) - sum(lineItems)
   }
 
   const [form, setForm] = useState({
@@ -1604,14 +1607,15 @@ function CreateDocumentModal({
     : 0
   const balanceDue = total - depositAmount - creditAppliedAmt
 
-  // afterSave — runs once the document is saved, before the window closes. Used by the
-  // Stock Adjustment box so an order edit + a shelf count save as one click.
-  const handleSave = async (afterSave?: unknown) => {
-    if (!form.clientName.trim()) { setError('Client name is required'); return }
-    if (!form.docNumber.trim()) { setError('Document number is required'); return }
+  // keepOpen — save without closing (Stock Adjustment box: order edit + count in one click,
+  // window stays open for the next line). Returns whether the document saved.
+  const handleSave = async (opts?: unknown): Promise<boolean> => {
+    const keepOpen = opts === 'keepOpen'
+    if (!form.clientName.trim()) { setError('Client name is required'); return false }
+    if (!form.docNumber.trim()) { setError('Document number is required'); return false }
     const sendingToSO = isQuote && addToSupplierOrder && !soSent
-    if (sendingToSO && !soSupplierName) { setError('Select a supplier for the supplier order'); return }
-    if (sendingToSO && soPicked.length === 0) { setError('Tick at least one SKU to send to the supplier order'); return }
+    if (sendingToSO && !soSupplierName) { setError('Select a supplier for the supplier order'); return false }
+    if (sendingToSO && soPicked.length === 0) { setError('Tick at least one SKU to send to the supplier order'); return false }
     const soPickedIds = new Set(sendingToSO ? soPicked.map((li) => li.id) : [])
     setSaving(true)
     setError('')
@@ -1684,7 +1688,7 @@ function CreateDocumentModal({
               body: JSON.stringify({ supplierOrderSent: false }),
             }).catch(() => {})
             setError('Document saved, but sending to the supplier order failed — try again')
-            return
+            return false
           }
           // Lines now carry _soSent; anything still unsent can go on a later save.
           setLineItems(savedLineItems)
@@ -1702,7 +1706,7 @@ function CreateDocumentModal({
           }))
         }
         // Record credit delta in the credit store (delta vs. what was previously applied)
-        const prevCredit = editDoc ? ((editDoc as any).creditApplied || 0) : 0
+        const prevCredit = savedBase ? ((savedBase as any).creditApplied || 0) : 0
         const creditDelta = creditAppliedAmt - prevCredit
         if (creditDelta !== 0) {
           fetch('/api/admin/customer-credits', {
@@ -1711,18 +1715,30 @@ function CreateDocumentModal({
             body: JSON.stringify({ action: 'record_payment', clientName: form.clientName, invoiceNumber: savedDoc.docNumber, amountPaid: 0, creditApplied: creditDelta > 0 ? creditDelta : 0, overpayment: creditDelta < 0 ? -creditDelta : 0 }),
           }).catch(() => {})
         }
-        if (typeof afterSave === 'function') {
-          try { await (afterSave as () => Promise<void>)() }
-          catch (e: any) { alert(`${savedDoc.docNumber || 'Document'} saved, but the stock adjustment failed: ${e?.message || e}. Open Adjust again to redo the count.`) }
+        if (keepOpen && editDoc) {
+          // Stay open: each line's In stock takes the move this save made, and the saved
+          // document becomes the new baseline for the next edit.
+          const moved = new Map<string, number>()
+          for (const l of lineItems) { const k = lineSku(l); if (k && !moved.has(k)) moved.set(k, liveShift(k)) }
+          setLineItems(prev => prev.map(l => {
+            const k = lineSku(l); const m = k ? moved.get(k) || 0 : 0
+            return m && l._stockQty !== undefined ? { ...l, _stockQty: l._stockQty + m } : l
+          }))
+          setSavedBase(savedDoc)
+          openedStatus.current = savedDoc.status
+          onDocumentUpdated?.(savedDoc)
+          return true
         }
         onCreated(savedDoc)
         onClose()
+        return true
       } else {
         const body = await res.json().catch(() => null)
         setError(body?.error ? `Error: ${body.error}` : `Failed to save (${res.status}) — please try again`)
       }
     } catch { setError('Network error — please try again') }
     finally { setSaving(false) }
+    return false
   }
 
   return (<>
@@ -2111,8 +2127,8 @@ function CreateDocumentModal({
                               return (
                             <input
                               type="number"
-                              min={1}
-                              max={capOn ? Math.max(1, qtyMax) : undefined}
+                              min={isQuote ? 1 : 0}
+                              max={capOn ? Math.max(isQuote ? 1 : 0, qtyMax) : undefined}
                               className={`w-full px-2 py-1.5 text-sm text-right rounded focus:outline-none focus:bg-blue-50 ${capOn && li.qty >= qtyMax ? 'text-red-600 bg-red-50' : ''}`}
                               value={li.qty}
                               onChange={(e) => {
@@ -2120,7 +2136,8 @@ function CreateDocumentModal({
                                 const prev = Number(li.qty) || 0
                                 // Never block a reduction; only increases are held to the cap.
                                 const next = v <= prev ? v : Math.min(v, Math.max(prev, qtyMax))
-                                updateLine(li.id, 'qty', Math.max(1, next))
+                                // SO/INV may go to 0 (nothing on the shelf for this client).
+                                updateLine(li.id, 'qty', Math.max(isQuote ? 1 : 0, next))
                               }}
                             />
                               ) })()}
@@ -2605,7 +2622,7 @@ function CreateDocumentModal({
         }}
         onClose={() => setAdjustLine(null)}
         onDone={(r) => setLineItems((prev) => prev.map((l) => { const s = lineSku(l); return s && sameSku(s, r.sku) ? { ...l, _stockQty: r.qtyAfter } : l }))}
-        onSaveDoc={isQuote || !editDoc ? undefined : (after) => handleSave(after)}
+        onSaveDoc={isQuote || !editDoc ? undefined : () => handleSave('keepOpen')}
       />
     )}
     </>

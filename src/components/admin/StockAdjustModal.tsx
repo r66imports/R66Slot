@@ -36,9 +36,9 @@ export default function StockAdjustModal({
   pending?: PendingDoc
   onClose: () => void
   onDone?: (r: { sku: string; qtyBefore: number; qtyAfter: number }) => void
-  /** Saves the open document, then runs `after` before its window closes. With an unsaved
-   *  order change, Save adjustment saves the order and the adjustment as one click. */
-  onSaveDoc?: (after: () => Promise<void>) => Promise<void>
+  /** Saves the open document and keeps its window open; resolves true if it saved. With an
+   *  unsaved order change, Save adjustment saves the order and the adjustment as one click. */
+  onSaveDoc?: () => Promise<boolean>
 }) {
   const [prods, setProds] = useState<Prod[] | null>(null)
   const [pid, setPid] = useState('')
@@ -85,23 +85,29 @@ export default function StockAdjustModal({
 
   // Unsaved order change + a way to save the order: save the order first (the book moves by
   // `shift`), then post the adjustment against the saved figure — one click, no negatives.
+  // Both windows stay open for the next line.
   const saveWithDoc = async () => {
     if (!prod || !valid || !onSaveDoc) return
     const p = prod, rsn = reason, cnt = n, add = addBack, nt = note, ref = docRef
     setBusy(true); setErr(''); setSaved('')
     try {
-      await onSaveDoc(async () => {
-        const res = await fetch('/api/admin/stock-adjustment', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            productId: p.id, reason: rsn, qty: rsn === 'count' ? cnt + add : cnt, docRef: ref,
-            note: [nt, add ? `counted ${cnt} after picking + ${add} on ${ref}` : '', `saved with ${ref} edit`].filter(Boolean).join('; '),
-          }),
-        })
-        const d = await res.json().catch(() => ({}))
-        if (!res.ok) throw new Error(d.error || `Save failed (${res.status})`)
+      const ok = await onSaveDoc()
+      if (!ok) throw new Error(`${ref || 'The order'} did not save — see the order window. Nothing was adjusted.`)
+      const res = await fetch('/api/admin/stock-adjustment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productId: p.id, reason: rsn, qty: rsn === 'count' ? cnt + add : cnt, docRef: ref,
+          note: [nt, add ? `counted ${cnt} after picking + ${add} on ${ref}` : '', `saved with ${ref} edit`].filter(Boolean).join('; '),
+        }),
       })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(`${ref} saved, but the adjustment failed: ${d.error || res.status}. Enter the count again.`)
+      setSaved(`${ref} saved · ${d.sku}: ${d.qtyBefore} → ${d.qtyAfter}`)
+      setQty(''); setNote('')
+      onDone?.({ sku: d.sku, qtyBefore: d.qtyBefore, qtyAfter: d.qtyAfter })
+      setAuditKey(k => k + 1)
+      await load()
     } catch (e: any) { setErr(e.message) } finally { setBusy(false) }
   }
 
