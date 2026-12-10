@@ -20,7 +20,7 @@ const REASONS: { key: Reason; label: string; hint: string; field: string }[] = [
 ]
 
 export default function StockAdjustModal({
-  sku, docRef, pickedQty, docked, showAudit, pending, onClose, onDone,
+  sku, docRef, pickedQty, docked, showAudit, pending, onClose, onDone, onSaveDoc,
 }: {
   sku: string
   /** Document the adjustment was made from (e.g. INV0026) — goes on the log reference. */
@@ -36,6 +36,9 @@ export default function StockAdjustModal({
   pending?: PendingDoc
   onClose: () => void
   onDone?: (r: { sku: string; qtyBefore: number; qtyAfter: number }) => void
+  /** Saves the open document, then runs `after` before its window closes. With an unsaved
+   *  order change, Save adjustment saves the order and the adjustment as one click. */
+  onSaveDoc?: (after: () => Promise<void>) => Promise<void>
 }) {
   const [prods, setProds] = useState<Prod[] | null>(null)
   const [pid, setPid] = useState('')
@@ -80,8 +83,31 @@ export default function StockAdjustModal({
     : reason === 'count' ? n + addBack : reason === 'writeoff' ? liveQty - n : liveQty + n
   const r = REASONS.find(x => x.key === reason)!
 
+  // Unsaved order change + a way to save the order: save the order first (the book moves by
+  // `shift`), then post the adjustment against the saved figure — one click, no negatives.
+  const saveWithDoc = async () => {
+    if (!prod || !valid || !onSaveDoc) return
+    const p = prod, rsn = reason, cnt = n, add = addBack, nt = note, ref = docRef
+    setBusy(true); setErr(''); setSaved('')
+    try {
+      await onSaveDoc(async () => {
+        const res = await fetch('/api/admin/stock-adjustment', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            productId: p.id, reason: rsn, qty: rsn === 'count' ? cnt + add : cnt, docRef: ref,
+            note: [nt, add ? `counted ${cnt} after picking + ${add} on ${ref}` : '', `saved with ${ref} edit`].filter(Boolean).join('; '),
+          }),
+        })
+        const d = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(d.error || `Save failed (${res.status})`)
+      })
+    } catch (e: any) { setErr(e.message) } finally { setBusy(false) }
+  }
+
   const save = async () => {
     if (!prod || !valid) return
+    if (shift !== 0 && onSaveDoc) return saveWithDoc()
     if (reason === 'count' && sendQty < 0) { setErr(`Save ${docRef} first — its unsaved change puts ${shift} back, which is more than the count.`); return }
     setBusy(true); setErr(''); setSaved('')
     try {
@@ -186,7 +212,7 @@ export default function StockAdjustModal({
                 <button onClick={onClose} className="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg">Close</button>
                 <button onClick={save} disabled={!valid || busy || !prod}
                   className="px-4 py-2 text-sm font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-40">
-                  {busy ? 'Saving…' : 'Save adjustment'}
+                  {busy ? 'Saving…' : shift !== 0 && onSaveDoc ? `Save ${docRef || 'order'} + adjustment` : 'Save adjustment'}
                 </button>
               </div>
             </>

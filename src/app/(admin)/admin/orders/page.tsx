@@ -1604,7 +1604,9 @@ function CreateDocumentModal({
     : 0
   const balanceDue = total - depositAmount - creditAppliedAmt
 
-  const handleSave = async () => {
+  // afterSave — runs once the document is saved, before the window closes. Used by the
+  // Stock Adjustment box so an order edit + a shelf count save as one click.
+  const handleSave = async (afterSave?: unknown) => {
     if (!form.clientName.trim()) { setError('Client name is required'); return }
     if (!form.docNumber.trim()) { setError('Document number is required'); return }
     const sendingToSO = isQuote && addToSupplierOrder && !soSent
@@ -1708,6 +1710,10 @@ function CreateDocumentModal({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ action: 'record_payment', clientName: form.clientName, invoiceNumber: savedDoc.docNumber, amountPaid: 0, creditApplied: creditDelta > 0 ? creditDelta : 0, overpayment: creditDelta < 0 ? -creditDelta : 0 }),
           }).catch(() => {})
+        }
+        if (typeof afterSave === 'function') {
+          try { await (afterSave as () => Promise<void>)() }
+          catch (e: any) { alert(`${savedDoc.docNumber || 'Document'} saved, but the stock adjustment failed: ${e?.message || e}. Open Adjust again to redo the count.`) }
         }
         onCreated(savedDoc)
         onClose()
@@ -2599,6 +2605,7 @@ function CreateDocumentModal({
         }}
         onClose={() => setAdjustLine(null)}
         onDone={(r) => setLineItems((prev) => prev.map((l) => { const s = lineSku(l); return s && sameSku(s, r.sku) ? { ...l, _stockQty: r.qtyAfter } : l }))}
+        onSaveDoc={isQuote || !editDoc ? undefined : (after) => handleSave(after)}
       />
     )}
     </>
