@@ -42,7 +42,25 @@ const TABS = [
   { key: 'quote',      label: 'Quotes' },
   { key: 'salesorder', label: 'Sales Orders' },
   { key: 'invoice',    label: 'Invoices' },
+  { key: 'spo',        label: 'Supplier Pre Orders' },
 ]
+
+/** A client's Supplier Pre Order as /api/account/supplier-preorders returns it (no wholesale). */
+interface ClientSpo {
+  id: string; ref: string; supplierName: string; status: string; createdAt: string
+  lines: { sku: string; description: string; qty: number; status: string }[]
+  totalZAR: number
+}
+
+const SPO_STATUS: Record<string, { label: string; cls: string }> = {
+  submitted:      { label: 'Submitted',              cls: 'bg-yellow-100 text-yellow-700' },
+  reviewed:       { label: 'Reviewed',               cls: 'bg-blue-100 text-blue-700' },
+  quoted:         { label: 'Quoted',                 cls: 'bg-blue-100 text-blue-700' },
+  ordered:        { label: 'Ordered from supplier',  cls: 'bg-purple-100 text-purple-700' },
+  'deposit-paid': { label: 'Deposit paid',           cls: 'bg-teal-100 text-teal-700' },
+  paid:           { label: 'Paid',                   cls: 'bg-green-100 text-green-700' },
+  archived:       { label: 'Completed',              cls: 'bg-gray-100 text-gray-500' },
+}
 
 /** Admin documents the client can open full-screen, download and email. */
 const VIEWABLE = new Set(['quote', 'salesorder', 'invoice'])
@@ -58,6 +76,13 @@ export default function OrdersPage() {
   const [viewingId, setViewingId] = useState<string | null>(null)
   const [emailing, setEmailing] = useState(false)
   const [emailNote, setEmailNote] = useState<{ ok: boolean; text: string } | null>(null)
+  const [spos, setSpos] = useState<ClientSpo[]>([])
+  useEffect(() => {
+    fetch('/api/account/supplier-preorders')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => { if (Array.isArray(d)) setSpos(d) })
+      .catch(() => {})
+  }, [])
 
   useEffect(() => {
     fetch('/api/account/orders')
@@ -168,7 +193,7 @@ export default function OrdersPage() {
     )
   }
 
-  if (entries.length === 0) {
+  if (entries.length === 0 && spos.length === 0) {
     return (
       <div className="bg-white rounded-2xl shadow-sm p-16 text-center">
         <div className="text-6xl mb-4">📦</div>
@@ -289,7 +314,7 @@ export default function OrdersPage() {
       <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
         <div className="flex overflow-x-auto border-b border-gray-100">
           {TABS.map((t) => {
-            const count = counts[t.key] || 0
+            const count = t.key === 'spo' ? spos.length : (counts[t.key] || 0)
             if (t.key !== 'all' && count === 0) return null
             return (
               <button
@@ -313,7 +338,35 @@ export default function OrdersPage() {
         </div>
 
         {/* List */}
-        {filtered.length === 0 ? (
+        {tab === 'spo' ? (
+          <div className="divide-y divide-gray-50">
+            {spos.map((o) => {
+              const st = SPO_STATUS[o.status] || { label: o.status, cls: 'bg-gray-100 text-gray-600' }
+              const kept = o.lines.filter((l) => l.status !== 'rejected')
+              const d = new Date(o.createdAt)
+              return (
+                <Link key={o.id} href="/account/supplier-preorders" className="flex items-center gap-4 px-5 py-4 hover:bg-gray-50 transition-colors">
+                  <span className="text-xl">📋</span>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-gray-900">{o.ref}</span>
+                      <span className="text-xs text-gray-500">{o.supplierName}</span>
+                      <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${st.cls}`}>{st.label}</span>
+                    </div>
+                    <p className="text-sm text-gray-600 truncate">
+                      {kept.length === 1 ? (kept[0].description || kept[0].sku) : `${kept.length} items`}
+                    </p>
+                    <p className="text-xs text-gray-400">{d.getDate()} {MONTHS[d.getMonth()]} {d.getFullYear()}</p>
+                  </div>
+                  <div className="text-right flex-shrink-0">
+                    <p className="font-bold text-gray-900">{fmt(o.totalZAR)}</p>
+                    <p className="text-[11px] text-gray-400">estimate</p>
+                  </div>
+                </Link>
+              )
+            })}
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="py-16 text-center text-gray-400">
             <p className="text-4xl mb-3">📭</p>
             <p className="text-sm">No records in this category</p>
