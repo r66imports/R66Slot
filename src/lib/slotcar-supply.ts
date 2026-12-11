@@ -90,9 +90,14 @@ export async function login(username: string, password: string): Promise<ScsSess
 
 const norm = (s: string) => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
 
-/** "Slot.it KK01B - Axle Assembly…" → KK01B: the first code-like word (has a digit). */
+/**
+ * "Slot.it KK01B - Axle Assembly…" → KK01B: the first code-like word (has a digit).
+ * A chassis-family word is not a code: "Slot.it EVO6 C760051 - …" → C760051
+ * (user, 10 Dec 2026 — the EVO6 conversion chassis were "not found" every run).
+ */
+const NOT_A_CODE = /^EVO\d+$/i
 export function codeFromTitle(title: string): string {
-  return (title.match(/[A-Za-z0-9][A-Za-z0-9\-./]*/g) || []).find((t) => /\d/.test(t)) || ''
+  return (title.match(/[A-Za-z0-9][A-Za-z0-9\-./]*/g) || []).find((t) => /\d/.test(t) && !NOT_A_CODE.test(t)) || ''
 }
 
 const decode = (s: string) =>
