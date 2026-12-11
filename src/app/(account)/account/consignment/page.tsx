@@ -42,6 +42,7 @@ export default function ConsignmentChecklistPage() {
   const [note, setNote] = useState('')
   const [sending, setSending] = useState(false)
   const [done, setDone] = useState('')
+  const [search, setSearch] = useState('')
 
   const load = async () => {
     try {
@@ -60,6 +61,13 @@ export default function ConsignmentChecklistPage() {
   const picked = useMemo(() => so ? so.lines.filter(l => (sold[l.lineId] || 0) > 0) : [], [so, sold])
   const pickedQty = picked.reduce((s, l) => s + (sold[l.lineId] || 0), 0)
   const pickedValue = picked.reduce((s, l) => s + (sold[l.lineId] || 0) * l.netUnit, 0)
+  // Search by SKU or product name — line description is "SKU – Title". Ticked qtys survive filtering.
+  const shownLines = useMemo(() => {
+    if (!so) return []
+    const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    if (terms.length === 0) return so.lines
+    return so.lines.filter(l => { const d = l.description.toLowerCase(); return terms.every(t => d.includes(t)) })
+  }, [so, search])
 
   const setQty = (l: Line, q: number) => setSold(p => ({ ...p, [l.lineId]: Math.max(0, Math.min(l.remaining, q)) }))
 
@@ -108,7 +116,7 @@ export default function ConsignmentChecklistPage() {
           <h3 className="font-bold mb-4">Your consignment orders <span className="text-gray-400 font-normal text-sm">— {orders.length} order{orders.length === 1 ? '' : 's'}</span></h3>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">
             {orders.map(o => (
-              <button key={o.soId} onClick={() => { setSelected(o.soId); setSold({}); setNote(''); setDone(''); setError('') }}
+              <button key={o.soId} onClick={() => { setSelected(o.soId); setSold({}); setNote(''); setSearch(''); setDone(''); setError('') }}
                 className="text-left rounded-lg border border-gray-200 bg-white px-3 py-2.5 hover:border-blue-400 hover:shadow-sm transition min-w-0">
                 <div className="font-bold text-sm font-mono truncate border-b pb-1.5 mb-1.5" title={o.soNumber}>{o.soNumber}</div>
                 <div className="flex justify-between text-[11px] text-gray-500"><span>Date</span><b className="text-gray-800">{fmtDate(o.date)}</b></div>
@@ -151,7 +159,14 @@ export default function ConsignmentChecklistPage() {
                 <Tile label="You owe" value={fmtR(so.due)} tone={so.due > 0.005 ? 'text-red-600' : 'text-green-700'} sub={so.due > 0.005 ? 'on invoices below' : 'all paid up'} />
               </div>
 
-              <table className="mt-4 w-full text-[19px]">
+              <div className="mt-4 flex items-center gap-2">
+                <input type="search" value={search} onChange={e => setSearch(e.target.value)}
+                  placeholder="Search product or SKU on this order…"
+                  className="flex-1 min-w-0 px-3 py-2 border rounded-lg text-[16px]" />
+                {search && <span className="text-sm text-gray-500 whitespace-nowrap">{shownLines.length} of {so.lines.length}</span>}
+              </div>
+
+              <table className="mt-3 w-full text-[19px]">
                 <thead className="text-[17px] uppercase text-gray-400 border-b sticky top-0 bg-white z-10">
                   <tr>
                     <th className="text-left py-2 pr-2">Item</th>
@@ -163,7 +178,10 @@ export default function ConsignmentChecklistPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {so.lines.map(l => {
+                  {shownLines.length === 0 && (
+                    <tr><td colSpan={6} className="py-8 text-center text-gray-400 text-[16px]">No items on {so.soNumber} match &ldquo;{search}&rdquo;</td></tr>
+                  )}
+                  {shownLines.map(l => {
                     const q = sold[l.lineId] || 0
                     const full = l.remaining === 0
                     return (
