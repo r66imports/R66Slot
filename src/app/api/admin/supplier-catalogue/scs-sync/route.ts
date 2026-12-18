@@ -22,8 +22,14 @@ export const dynamic = 'force-dynamic'
  *
  *   GET                          → running job + last report
  *   POST { action: 'test', sku } → sign in, read one SKU, write nothing
- *   POST { action: 'start' }     → background run over every existing row
- *   POST { action: 'stop' }      → stop after the current SKU
+ *   POST { action: 'start' }     → background scan over every existing row — STAGES, writes nothing
+ *   POST { action: 'stop' }      → stop after the current SKU (a stopped scan stages nothing)
+ *   POST { action: 'apply' }     → write the staged changes of the last FINISHED scan
+ *   POST { action: 'discard' }   → throw the staged changes away
+ *
+ * Full scans only, reviewed (user rule, 2 Dec 2026): a scan never writes the
+ * catalogue. Only a scan that checks every row stages its changes; the admin
+ * reviews the report and presses Apply. The Auto Scanner runs this same scan.
  *
  * Writes ONLY existing catalogue rows of this supplier: wholesalePrice (= YOUR
  * PRICE), msrp, and — once per row, ever — the description from the product
@@ -40,7 +46,19 @@ const BLOCK_WAIT_MS = 90_000
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-const job = { running: false, stopRequested: false, progress: '' }
+// On globalThis so the Auto Scanner (loaded from instrumentation) sees the same job.
+const job: { running: boolean; stopRequested: boolean; progress: string } = ((globalThis as any).__r66ScsJob ??= {
+  running: false,
+  stopRequested: false,
+  progress: '',
+})
+
+type StagedRow = Partial<SupplierCatalogueItem> & { descriptionWas?: string }
+const STAGED_KEY = SCS_SYNC_KEY.replace(/\.json$/, '-staged.json')
+interface Staged {
+  finishedAt: string | null
+  rows: StagedRow[]
+}
 
 function creds() {
   const username = process.env.SCS_USERNAME
@@ -48,7 +66,7 @@ function creds() {
   return username && password ? { username, password } : null
 }
 
-async function saveRows(rows: (Partial<SupplierCatalogueItem> & { descriptionWas?: string })[]) {
+async function saveRows(rows: StagedRow[]) {
   if (rows.length === 0) return
   const res = await upsertCatalogue(
     new Request('http://local/api/admin/supplier-catalogue', {
@@ -91,11 +109,16 @@ async function run(username: string, password: string) {
     unchanged: 0,
     notFound: [],
     noPrice: [],
+    staged: 0,
+    appliedAt: null,
   }
   const finish = async (status: ScsReport['status'], message: string) => {
     Object.assign(report, { status, message, finishedAt: new Date().toISOString() })
     await blobWrite(SCS_SYNC_KEY, report)
   }
+  // A new scan supersedes the last one's staged rows. Without this, a scan that stops or
+  // fails leaves the PREVIOUS scan's rows behind and Apply writes those old prices.
+  await blobWrite(STAGED_KEY, { finishedAt: null, rows: [] } satisfies Staged)
 
   let session: ScsSession
   try {
@@ -104,13 +127,13 @@ async function run(username: string, password: string) {
     return finish('stopped', e?.message || 'Sign-in failed — nothing was changed')
   }
 
+  const staged: StagedRow[] = []
+
   for (let start = 0; start < rows.length; start += BATCH) {
     const batch = rows.slice(start, start + BATCH)
-    const pending: (Partial<SupplierCatalogueItem> & { descriptionWas?: string })[] = []
     for (const row of batch) {
       if (job.stopRequested) {
-        await saveRows(pending)
-        return finish('stopped', `Stopped by admin after ${report.checked} of ${report.total}`)
+        return finish('stopped', `Stopped by admin after ${report.checked} of ${report.total} — not a full scan, nothing staged or changed`)
       }
       job.progress = `Batch ${start / BATCH + 1} of ${Math.ceil(rows.length / BATCH)} — ${report.checked} of ${report.total} checked`
       let found
@@ -125,9 +148,8 @@ async function run(username: string, password: string) {
           }
         }
       } catch (e: any) {
-        await saveRows(pending)
         const why = e instanceof ScsBlockedError ? 'Slotcar Supply is blocking requests' : e?.message || 'Lookup failed'
-        return finish('stopped', `${why} — stopped after ${report.checked} of ${report.total}. Prices up to there are saved.`)
+        return finish('stopped', `${why} — stopped after ${report.checked} of ${report.total}. Not a full scan, nothing staged or changed.`)
       }
       report.checked++
 
@@ -162,23 +184,30 @@ async function run(username: string, password: string) {
           } else if (!update.description) report.unchanged++
         }
 
-        if (Object.keys(update).length > 0) pending.push({ supplierId: row.supplierId, sku: row.sku, ...update })
+        if (Object.keys(update).length > 0) staged.push({ supplierId: row.supplierId, sku: row.sku, ...update })
       }
       await sleep(GAP_MS)
     }
-    await saveRows(pending)
     report.message = `Checked ${report.checked} of ${report.total}`
     await blobWrite(SCS_SYNC_KEY, report)
   }
+  // Full scan finished — stage it for review. Nothing is written until Apply.
+  await blobWrite(STAGED_KEY, { finishedAt: new Date().toISOString(), rows: staged } satisfies Staged)
+  report.staged = staged.length
   return finish(
     'done',
-    `Done — ${report.changes.length} prices changed, ${report.unchanged} already right, ${report.descriptions!.length} descriptions updated`
+    staged.length === 0
+      ? `Full scan finished — nothing to change (${report.unchanged} already right)`
+      : `Full scan finished — waiting for your review: ${report.changes.length} price changes, ${report.descriptions!.length} descriptions. Nothing applied yet.`
   )
 }
 
 export async function GET() {
-  const report = await blobRead<ScsReport | null>(SCS_SYNC_KEY, null)
-  return NextResponse.json({ job, configured: !!creds(), report })
+  const [report, staged] = await Promise.all([
+    blobRead<ScsReport | null>(SCS_SYNC_KEY, null),
+    blobRead<Staged>(STAGED_KEY, { finishedAt: null, rows: [] }),
+  ])
+  return NextResponse.json({ job, configured: !!creds(), report, staged: staged.rows.length })
 }
 
 export async function POST(request: Request) {
@@ -186,6 +215,30 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => ({}))
     const action = String(body.action || '')
     const c = creds()
+    if (action === 'apply' || action === 'discard') {
+      if (job.running) return NextResponse.json({ error: 'A scan is running — wait for it to finish' }, { status: 409 })
+      const staged = await blobRead<Staged>(STAGED_KEY, { finishedAt: null, rows: [] })
+      if (staged.rows.length === 0) return NextResponse.json({ error: 'Nothing is waiting for review' }, { status: 400 })
+      if (action === 'apply') {
+        for (let i = 0; i < staged.rows.length; i += BATCH) await saveRows(staged.rows.slice(i, i + BATCH))
+      }
+      await blobWrite(STAGED_KEY, { finishedAt: null, rows: [] } satisfies Staged)
+      const report = await blobRead<ScsReport | null>(SCS_SYNC_KEY, null)
+      if (report) {
+        const when = new Date().toISOString()
+        await blobWrite(SCS_SYNC_KEY, {
+          ...report,
+          staged: 0,
+          appliedAt: action === 'apply' ? when : report.appliedAt ?? null,
+          message:
+            action === 'apply'
+              ? `Applied ${staged.rows.length} rows from the full scan of ${new Date(report.finishedAt || when).toLocaleString('en-ZA')}`
+              : `Discarded the full scan of ${new Date(report.finishedAt || when).toLocaleString('en-ZA')} — nothing changed`,
+        })
+      }
+      return NextResponse.json({ ok: true, applied: action === 'apply' ? staged.rows.length : 0 })
+    }
+
     if (!c && action !== 'stop') {
       return NextResponse.json({ error: 'Set SCS_USERNAME and SCS_PASSWORD on Railway first' }, { status: 400 })
     }

@@ -608,6 +608,14 @@ const DEFAULT_RULES: SiteRule[] = [
     appliesTo: ['Sales Orders', 'My Account'],
     category: 'Orders',
   },
+  {
+    id: 'catalogue_auto_scanner',
+    name: 'Rule 72 — Supplier Catalogue Scans: Full Scans Only, Reviewed Before Apply',
+    description: `The Supplier Catalogue's site scans — Slotcars Supply (slotcarsupply.com, signed in: Wholesale = YOUR PRICE, MSRP, first-time description), NSR (nsrslot.com photos and categories) and Sideways (Slotcar Boutique, signed in) — NEVER write the catalogue while they scan (user, 2 Dec 2026). A scan has to check every row to count: one that is stopped, loses its login, is blocked or errors part-way keeps NOTHING, and the catalogue stays as it was. A scan that finishes STAGES its results — Slotcars Supply and NSR in data/scs-sync-staged.json and data/nsr-site-sync-staged.json, Sideways in its own sync blob — and the report on that supplier's sheet shows exactly what would change. Nothing reaches the catalogue until an admin reviews it and presses Apply there; Discard throws the staged scan away. The same holds for the manual buttons and for the AUTO SCANNER at the top of /admin/supplier-catalogue. The Auto Scanner runs on a schedule the admin sets: a start date, a time (SAST), and every day, chosen weekdays, or chosen dates of the month (29–31 fall on the last day of a shorter month). It offers Slotcars Supply and NSR only — Sideways blocks the server, so its scan stays a browser-console scan on the Sideways sheet. It scans only the supplier sites ticked, one after another, never two at once, through the same code as the buttons. Saving the schedule never back-fills runs missed before the save. If the server was down at a due time, the run happens on its next 5-minute check, and only the latest missed run is made up. It runs on the production server only. A ticked site whose login is not set on Railway is skipped and reported. Supplier prices still come from the signed-in site only: if the login fails or prices stop showing, that scan stops and stages nothing.`,
+    active: true,
+    appliesTo: ['Supplier Catalogue', 'Suppliers'],
+    category: 'Orders',
+  },
 ]
 
 export async function GET() {

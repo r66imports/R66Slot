@@ -266,4 +266,7 @@ export interface ScsReport {
   unchanged: number
   notFound: string[]
   noPrice: string[]
+  /** Rows a FINISHED scan staged for review; 0 once applied or discarded. */
+  staged?: number
+  appliedAt?: string | null
 }

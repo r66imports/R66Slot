@@ -32,12 +32,13 @@ export const dynamic = 'force-dynamic'
 const EMPTY: SyncState = { scannedAt: null, appliedAt: null, overrides: {}, raw: [], items: [], log: null }
 
 // One scan at a time per server; Railway runs a single instance.
-const job: { running: boolean; progress: string; error: string; startedAt: string } = {
+// On globalThis so the Auto Scanner (loaded from instrumentation) sees the same job.
+const job: { running: boolean; progress: string; error: string; startedAt: string } = ((globalThis as any).__r66SidewaysJob ??= {
   running: false,
   progress: '',
   error: '',
   startedAt: '',
-}
+})
 
 async function liveCategories(): Promise<string[]> {
   const saved = await blobRead<any>('data/product-options.json', {})

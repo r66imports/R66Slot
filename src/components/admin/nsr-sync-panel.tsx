@@ -6,6 +6,8 @@ import type { NsrReport } from '@/lib/nsr-site'
 interface Status {
   job: { running: boolean; progress: string }
   report: NsrReport | null
+  /** Rows a finished scan staged — waiting for Apply / Discard. */
+  staged: number
 }
 
 /**
@@ -54,10 +56,22 @@ export default function NsrSyncPanel({ onFinished }: { onFinished: () => void })
     await load()
   }
 
+  const review = async (action: 'apply' | 'discard') => {
+    const n = s?.staged || 0
+    const ok = window.confirm(
+      action === 'apply'
+        ? `Apply the reviewed nsrslot.com scan to ${n} rows (photos and categories)?`
+        : `Discard the nsrslot.com scan? ${n} staged rows are thrown away; the catalogue is not changed.`
+    )
+    if (!ok) return
+    await post(action)
+    onFinished()
+  }
+
   const start = () => {
     if (
       !window.confirm(
-        'Scan nsrslot.com for the photo and category of every NSR SKU on this sheet? 50 at a time, slowly — about 1¾ hours. Prices are not touched; a category you already set is kept.'
+        'Scan nsrslot.com for the photo and category of every NSR SKU on this sheet? 50 at a time, slowly — about 1¾ hours. Prices are not touched; a category you already set is kept. Full scans only: nothing changes until you review and press Apply.'
       )
     )
       return
@@ -97,6 +111,24 @@ export default function NsrSyncPanel({ onFinished }: { onFinished: () => void })
               <button type="button" onClick={() => setShow((v) => !v)} className="underline">
                 {show ? 'Hide report' : 'Show report'}
               </button>
+            )}
+            {(s?.staged || 0) > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => review('apply')}
+                  className="px-3 py-1.5 text-sm font-medium rounded-md bg-emerald-700 text-white hover:bg-emerald-800"
+                >
+                  Apply {s!.staged} rows
+                </button>
+                <button
+                  type="button"
+                  onClick={() => review('discard')}
+                  className="px-3 py-1.5 text-sm font-medium rounded-md border border-emerald-300 bg-white hover:bg-emerald-100"
+                >
+                  Discard
+                </button>
+              </>
             )}
             <button
               type="button"

@@ -45,6 +45,9 @@ export interface NsrReport {
   /** Row already had a category; kept it. */
   keptCategory: number
   notFound: string[]
+  /** Rows a FINISHED scan staged for review; 0 once applied or discarded. */
+  staged?: number
+  appliedAt?: string | null
 }
 
 /** Our "NSR-0052AW" → the site's "0052AW". */
