@@ -10,7 +10,7 @@ import StockAdjustModal from '@/components/admin/StockAdjustModal'
 import { useAnchoredMenu } from '@/hooks/use-anchored-menu'
 import {
   settledAmount, balanceDue as calcBalanceDue, overpaymentFor,
-  depositAsSettled, paymentWarnings, documentTotal, depositShortfall,
+  depositAsSettled, paymentWarnings, documentTotal, depositShortfall, depositDue,
 } from '@/lib/payment-math'
 import { tagPaymentsFromQuote, mergeQuoteRefs, quoteDepositNote } from '@/lib/quote-merge'
 import { useAdminAuth } from '@/lib/admin-auth-context'
@@ -5833,7 +5833,7 @@ function OrdersPageInner() {
                           )}
                           {/* Deposit part-paid: shortfalls of R100 or less are ignored; overpaying is fine (depositShortfall) */}
                           {depositShortfall(doc as any) > 0 && doc.status !== 'paid' && doc.status !== 'archived' && (
-                            <div className="text-xs text-red-600 font-bold mt-0.5" title={`Deposit requested ${fmtPrice((doc as any).depositPaid || 0)}`}>Deposit Owed {fmtPrice(depositShortfall(doc as any))}</div>
+                            <div className="text-xs text-red-600 font-bold mt-0.5" title={`Deposit requested ${fmtPrice(depositDue(doc as any))}`}>Deposit Owed {fmtPrice(depositShortfall(doc as any))}</div>
                           )}
                         </td>
                         <td className="py-3 px-4 text-center">

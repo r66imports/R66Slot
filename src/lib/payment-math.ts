@@ -38,6 +38,8 @@ export interface PaymentDoc {
   creditApplied?: number
   depositPaid?: number
   depositMode?: boolean
+  preOrderDeposit?: boolean
+  depositPct?: number
   docNumber?: string
 }
 
@@ -75,6 +77,22 @@ export function depositAsSettled(doc: PaymentDoc | null | undefined): number {
 }
 
 /**
+ * The deposit DUE on a % based Pre Order Deposit, worked out from the document's CURRENT total.
+ * The stored depositPaid is only a snapshot taken at save time, so a line added afterwards
+ * (Pre-Order Dashboard → Add to Existing appends server-side) left it showing the deposit on the
+ * first cars only. Without a % the stored figure is used, and only in deposit mode, where it is
+ * the deposit DUE. (Ported from R66Emporium, 12 Dec 2026.)
+ */
+export function depositDue(doc: PaymentDoc | null | undefined): number {
+  if (!doc) return 0
+  const pct = Number(doc.depositPct || 0)
+  if ((doc.depositMode || doc.preOrderDeposit) && pct > 0) {
+    return Math.round(documentTotal(doc) * pct / 100 * 100) / 100
+  }
+  return doc.depositMode ? (doc.depositPaid || 0) : 0
+}
+
+/**
  * Shortfalls up to this many Rand on a part-paid deposit are ignored — the user only chases
  * amounts above R100. Overpaying the deposit is fine. (Same rule as R66Emporium.)
  */
@@ -82,15 +100,18 @@ export const DEPOSIT_SHORTFALL_TOLERANCE = 100
 
 /**
  * What is still owed against the REQUESTED deposit on a Pre Order Deposit document that has had
- * money recorded. Only in deposit mode, where depositPaid is the deposit DUE. 0 when nothing is
+ * money recorded. The deposit due comes from `depositDue` (current total × %); what has been
+ * paid is `settledAmount`, so a legacy depositPaid already received counts. 0 when nothing is
  * paid yet (the full deposit shows instead), when the deposit is met or overpaid, or when the
  * gap is R100 or less.
  */
-export function depositShortfall(doc: (PaymentDoc & { preOrderDeposit?: boolean }) | null | undefined): number {
-  if (!doc || !doc.preOrderDeposit || !doc.depositMode) return 0
-  const paid = Number(doc.amountPaid || 0)
+export function depositShortfall(doc: PaymentDoc | null | undefined): number {
+  if (!doc || !doc.preOrderDeposit) return 0
+  // Everything received counts, including a legacy (non-deposit-mode) depositPaid, which
+  // is money already in — settledAmount folds it in without counting it twice.
+  const paid = settledAmount(doc)
   if (paid <= 0) return 0
-  const short = Math.round(((doc.depositPaid || 0) - paid) * 100) / 100
+  const short = Math.round((depositDue(doc) - paid) * 100) / 100
   return short > DEPOSIT_SHORTFALL_TOLERANCE ? short : 0
 }
 
@@ -177,6 +198,9 @@ export function preorderPaymentLabel(
   if (doc.type === 'invoice' && documentTotal(doc) > MONEY_EPSILON && (doc.status === 'paid' || isFullySettled(doc))) {
     return 'Invoice Paid'
   }
+  // A deposit that WAS paid stops counting once lines are added and the new deposit is not
+  // met (user, 12 Dec 2026). The badge returns when the shortfall is R100 or less.
+  if (depositShortfall(doc) > 0) return null
   return settledAmount(doc) > MONEY_EPSILON ? 'Deposit Paid' : null
 }
 

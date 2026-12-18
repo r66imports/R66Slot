@@ -5,7 +5,7 @@ import { useAnchoredMenu } from '@/hooks/use-anchored-menu'
 import Link from 'next/link'
 import { useParams, useSearchParams, useRouter } from 'next/navigation'
 import { tagPaymentsFromQuote, mergeQuoteRefs, quoteDepositNote } from '@/lib/quote-merge'
-import { preorderPaymentLabel } from '@/lib/payment-math'
+import { preorderPaymentLabel, depositShortfall } from '@/lib/payment-math'
 import {
   calcCosting, calcRetailPrice,
   DEFAULT_SHIP_PCT, DEFAULT_CUSTOMS_PCT, DEFAULT_MARKUP_PCT, DEFAULT_VAT_PCT,
@@ -1196,7 +1196,8 @@ function ItemCard({
                         hand-ticked box. A deposit ticked by hand before the box went still shows. */}
                     {(()=>{
                       const doc=(c.linkedDocId&&docIndex[c.linkedDocId])||(c.linkedDocNumber&&docIndex[c.linkedDocNumber])||null
-                      const label=preorderPaymentLabel(doc)||(c.depositPaid?'Deposit Paid':null)
+                      // Lines added after the deposit was paid → new deposit owed → no badge until it is paid.
+                      const label=preorderPaymentLabel(doc)||(c.depositPaid&&!(doc&&depositShortfall(doc)>0)?'Deposit Paid':null)
                       return label
                         ?<span className={`ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded whitespace-nowrap ${label==='Invoice Paid'?'bg-emerald-600 text-white':'bg-green-100 text-green-800 border border-green-300'}`}>✓ {label}</span>
                         :<span className="ml-auto"/>
