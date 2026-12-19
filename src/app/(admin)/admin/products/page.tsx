@@ -454,6 +454,7 @@ export default function ProductsPage() {
   const [revoFilters, setRevoFilters] = useState<string[]>([])
   const [showUnitDropdown, setShowUnitDropdown] = useState(false)
   const [supplierFilter, setSupplierFilter] = useState('')
+  const [inStockOnly, setInStockOnly] = useState(false)
   const [suppliers, setSuppliers] = useState<{ id: string; name: string; preferredCurrency?: string }[]>([])
   const [supplierSkus, setSupplierSkus] = useState<Record<string, Set<string>>>({}) // supplierId → Set<sku>
   const [pricelistEntries, setPricelistEntries] = useState<{ supplierId: string; sku: string; wholesalePrice: number }[]>([])
@@ -1091,7 +1092,8 @@ export default function ProductsPage() {
       // supplier is set on it (bulk Change Supplier sets it).
       const ownSupplier = (p.supplier || '').trim() || (p.brand || '').trim()
       const matchSupplier = !supplierFilter || ownSupplier.toLowerCase() === supplierName.toLowerCase()
-      return matchBrand && matchCat && matchRevo && matchSearch && matchSupplier
+      const matchStock = !inStockOnly || (p.quantity ?? 0) > 0
+      return matchBrand && matchCat && matchRevo && matchSearch && matchSupplier && matchStock
     })
     .sort((a, b) => {
       let av: string | number = ''
@@ -1403,9 +1405,20 @@ export default function ProductsPage() {
           </select>
         )}
 
-        {(searchQuery || brandFilter || categoryFilters.length > 0 || revoFilters.length > 0 || supplierFilter) && (
+        {/* In-stock-only filter */}
+        <label className={`flex items-center gap-2 px-3 py-2 border rounded-lg text-sm cursor-pointer select-none ${inStockOnly ? 'border-gray-900 font-semibold' : 'border-gray-300'}`}>
+          <input
+            type="checkbox"
+            checked={inStockOnly}
+            onChange={(e) => setInStockOnly(e.target.checked)}
+            className="rounded"
+          />
+          In Stock Only
+        </label>
+
+        {(searchQuery || brandFilter || categoryFilters.length > 0 || revoFilters.length > 0 || supplierFilter || inStockOnly) && (
           <button
-            onClick={() => { setSearchQuery(''); setBrandFilter(''); setCategoryFilters([]); setRevoFilters([]); setSupplierFilter('') }}
+            onClick={() => { setSearchQuery(''); setBrandFilter(''); setCategoryFilters([]); setRevoFilters([]); setSupplierFilter(''); setInStockOnly(false) }}
             className="px-3 py-2 text-sm text-gray-500 hover:text-gray-900 border border-gray-200 rounded-lg"
           >
             Clear ✕
