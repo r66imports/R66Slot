@@ -144,7 +144,7 @@ export default function PreOrdersFlowPage() {
       <Node kind="money" icon="💰" title="Pre Order Deposit quote" subtitle="Money in before the goods exist">
         <ul className="list-disc pl-5 space-y-1">
           <li>From the customer row, <strong>Send to &rarr; Quote</strong>, then tick <strong>Pre Order Deposit</strong> on the quote.</li>
-          <li>The document renames itself to PRE ORDER DEPOSIT and the Discount % field becomes <strong>Deposit %</strong>. The totals block shows Deposit to Pay, then Balance on Arrival.</li>
+          <li>The document renames itself to PRE ORDER DEPOSIT and the Discount % field becomes <strong>Deposit %</strong>. The totals block shows Deposit Due, then Balance on Arrival.</li>
           <li>The deposit is only ever recorded through <strong>Record Payment</strong>, never typed straight into the document.</li>
           <li>The customer row on the dashboard carries a deposit-paid marker, so you can see at a glance who has committed.</li>
           <li>Still no stock impact. A quote is paperwork.</li>

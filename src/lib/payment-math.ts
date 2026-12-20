@@ -119,7 +119,7 @@ export function depositShortfall(doc: PaymentDoc | null | undefined): number {
  * Totals-block figures for a printed / emailed document (all four output paths).
  *
  * On a Quote / Pre Order Deposit that has a deposit and a part payment, the block reads:
- *   TOTAL → Deposit to Pay → Amount Paid → Deposit Still Due → Balance on Arrival
+ *   TOTAL → Deposit Due → Amount Paid → Deposit Still Due → Balance on Arrival
  * where Deposit Still Due = deposit − (paid + credit), and Balance on Arrival = total − deposit
  * (the part that is only due when the stock lands). Once the deposit is met, Still Due is 0 and
  * the balance is total − everything received. Invoices / SOs keep the old single balance.

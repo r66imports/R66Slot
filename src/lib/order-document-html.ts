@@ -308,7 +308,7 @@ export function generateDocHTML(data: DocViewData, template: OrderTemplate, sele
            balance bar. The deposit never sits below the balance. -->
       <div style="display:flex;justify-content:space-between;padding:8px 12px;margin-top:4px;background:#1f2937;color:white;border-radius:8px;font-weight:700"><span>TOTAL</span><span>${fmtPrice(total)}</span></div>
       ${depositHTML > 0 ? `
-      <div style="display:flex;justify-content:space-between;padding:8px 12px;margin-top:4px;background:#dc2626;color:white;border-radius:8px;font-weight:700"><span>${data.docType === 'quote' ? 'Deposit to Pay' : 'Deposit Paid'}</span><span>${data.docType === 'quote' ? '' : '-'}${fmtPrice(depositHTML)}</span></div>
+      <div style="display:flex;justify-content:space-between;padding:8px 12px;margin-top:4px;background:#dc2626;color:white;border-radius:8px;font-weight:700"><span>${data.docType === 'quote' ? 'Deposit Due' : 'Deposit Paid'}</span><span>${data.docType === 'quote' ? '' : '-'}${fmtPrice(depositHTML)}</span></div>
       ` : ''}
       ${creditAppliedHTML > 0 ? `<div style="display:flex;justify-content:space-between;padding:6px 0;margin-top:4px;border-top:1px solid #d1fae5"><span style="color:#16a34a;font-weight:600">Credit Applied</span><span style="color:#16a34a;font-weight:600">-${fmtPrice(creditAppliedHTML)}</span></div>` : ''}
       ${itemisedPayments(data).map(p => `<div style="display:flex;justify-content:space-between;padding:2px 0;margin-top:2px;font-size:11px;color:#60a5fa"><span style="padding-left:12px">${p.label}</span><span>-${fmtPrice(p.amount)}</span></div>`).join('')}

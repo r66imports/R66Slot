@@ -440,7 +440,7 @@ function DocumentBody({
           </div>
           {deposit > 0 && (
             <div className="flex justify-between py-2 bg-red-600 text-white px-3 rounded-lg text-sm font-bold mt-1">
-              <span>{data.docType === 'quote' ? 'Deposit to Pay' : 'Deposit Paid'}</span>
+              <span>{data.docType === 'quote' ? 'Deposit Due' : 'Deposit Paid'}</span>
               <span>{data.docType === 'quote' ? '' : '-'}{fmtPrice(deposit)}</span>
             </div>
           )}
@@ -2703,7 +2703,7 @@ async function doEmail(data: DocViewData, template: OrderTemplate, selectedBankA
     ...(shippingEmail > 0 ? [`Shipping${data.shippingMethod ? ` (${data.shippingMethod})` : ''}:  ${fmtPrice(shippingEmail)}`] : []),
     // Pre Order Deposit docs use this same order — TOTAL, deposit, then balance.
     `TOTAL:  ${fmtPrice(total)}`,
-    ...(liveDepositEmail > 0 ? [`${data.docType === 'quote' ? 'Deposit to Pay' : 'Deposit Paid'}:  ${data.docType === 'quote' ? '' : '-'}${fmtPrice(liveDepositEmail)}`] : []),
+    ...(liveDepositEmail > 0 ? [`${data.docType === 'quote' ? 'Deposit Due' : 'Deposit Paid'}:  ${data.docType === 'quote' ? '' : '-'}${fmtPrice(liveDepositEmail)}`] : []),
     ...((data.creditApplied || 0) > 0 ? [`Credit Applied:  -${fmtPrice(data.creditApplied)}`] : []),
     ...itemisedPayments(data).map(p => `   ${p.label}:  -${fmtPrice(p.amount)}`),
     ...((data.amountPaid || 0) > 0 ? [`${amountPaidLabel(data)}:  -${fmtPrice(data.amountPaid)}`] : []),
@@ -2929,7 +2929,7 @@ async function doDownload(data: DocViewData, template: OrderTemplate, selectedBa
   // bar. The deposit never sits below the balance.
   let totalIdx = -1, depositNoteIdx = -1, creditIdx = -1, amountPaidIdx = -1, balanceDueIdx = -1
   footRows.push(mkFoot('TOTAL', fmtPrice(total))); totalIdx = footRows.length - 1
-  if (depositPDF > 0) { footRows.push(mkFoot(data.docType === 'quote' ? 'Deposit to Pay' : 'Deposit Paid', `${data.docType === 'quote' ? '' : '-'}${fmtPrice(depositPDF)}`)); depositNoteIdx = footRows.length - 1 }
+  if (depositPDF > 0) { footRows.push(mkFoot(data.docType === 'quote' ? 'Deposit Due' : 'Deposit Paid', `${data.docType === 'quote' ? '' : '-'}${fmtPrice(depositPDF)}`)); depositNoteIdx = footRows.length - 1 }
   if (creditAppliedPDF > 0) { footRows.push(mkFoot('Credit Applied', `-${fmtPrice(creditAppliedPDF)}`)); creditIdx = footRows.length - 1 }
   const paymentRowIdx: number[] = []
   for (const p of itemisedPayments(data)) {
