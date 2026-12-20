@@ -386,6 +386,58 @@ function useAppliedStyles(themeId: string): string {
   return [bgCss(bg), fontsCss(fonts), rulesCss(rules, page)].filter(Boolean).join('\n')
 }
 
+// ── Autofit to page ─────────────────────────────────────────────────────────
+
+/** Sent (on window) whenever the admin page may no longer fit across: a font
+ *  size or spacing edit, a window resize, or new content. A page whose table
+ *  fits its own columns (Orders) listens for it and marks the table's box
+ *  `data-own-fit`; every other table is fitted here. */
+export const FIT_EVENT = 'r66-admin-fit'
+/** Smallest a table is shrunk to before it is left to scroll. */
+const MIN_FIT = 0.6
+
+/** Autofit to page: once the theme has size or spacing edits on this page, a
+ *  table wider than its box is scaled down (CSS zoom) until it fits, so the
+ *  last columns are never cut off. Without such edits the page is untouched. */
+function useAutoFit(css: string) {
+  useEffect(() => {
+    const main = document.querySelector<HTMLElement>('main[data-admin-main]')
+    if (!main) return
+    const sized = /font-size|padding|height:auto/.test(css)
+    let raf = 0
+    const fit = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
+        window.dispatchEvent(new Event(FIT_EVENT))
+        main.querySelectorAll<HTMLElement>('table').forEach((t) => {
+          if (t.closest('[data-own-fit]')) return
+          const had = t.style.getPropertyValue('zoom')
+          if (had) t.style.removeProperty('zoom')
+          if (!sized) return
+          const box = t.parentElement
+          if (!box) return
+          const avail = box.clientWidth
+          const need = t.offsetWidth
+          if (avail > 0 && need > avail + 1) t.style.setProperty('zoom', String(Math.max(MIN_FIT, avail / need)))
+        })
+      })
+    }
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(main)
+    // New rows, a tab switch, a page change — only added/removed nodes, so our
+    // own zoom (an attribute change) never re-triggers it.
+    const mo = new MutationObserver(fit)
+    mo.observe(main, { childList: true, subtree: true })
+    return () => {
+      cancelAnimationFrame(raf)
+      ro.disconnect()
+      mo.disconnect()
+      main.querySelectorAll<HTMLElement>('table').forEach((t) => t.style.removeProperty('zoom'))
+    }
+  }, [css])
+}
+
 // ── Content area ────────────────────────────────────────────────────────────
 
 /** Replaces the admin layout's <main>; applies the theme and font sizes to the
@@ -400,6 +452,7 @@ export function AdminSkinMain({
   const [themeId] = useAdminThemeId()
   const skin = getSkin(themeId)
   const css = useAppliedStyles(skin.id)
+  useAutoFit(css)
 
   const extras = (
     <>

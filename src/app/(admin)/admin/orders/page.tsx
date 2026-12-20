@@ -16,6 +16,7 @@ import {
 import { tagPaymentsFromQuote, mergeQuoteRefs, quoteDepositNote } from '@/lib/quote-merge'
 import { useAdminAuth } from '@/lib/admin-auth-context'
 import { lineSku, normalizeSku, sameSku, skuFromLineDescription } from '@/lib/line-sku'
+import { FIT_EVENT } from '@/components/admin/AdminSkin'
 import {
   DEFAULT_TEMPLATE, resolveBank, fmtDate, itemisedPayments, amountPaidLabel, fmtDateLong,
   fmtPrice, lineAmt, splitSkuTitle, normalizeMediaUrl, generateDocHTML,
@@ -3702,6 +3703,22 @@ function OrdersPageInner() {
     const total = DOC_COLS.reduce((s, c) => s + DOC_COL_DEFAULTS[c], 0)
     DOC_COLS.forEach(c => setDocWidth(c, Math.max(40, Math.floor(available * (DOC_COL_DEFAULTS[c] / total)))))
   }
+  // Autofit to page: when a font size or spacing edit (Theme settings), a
+  // window resize or new rows make the columns wider than the table box — or
+  // the Actions button no longer fits its column — Fit runs by itself.
+  const docFitCheck = useRef<() => void>(() => {})
+  docFitCheck.current = () => {
+    const box = docTableRef.current
+    const avail = box?.clientWidth ?? 0
+    if (!box || avail <= 0) return
+    const cols = DOC_COLS.reduce((s, c) => s + (docColW[c] ?? DOC_COL_DEFAULTS[c]), 0) + docActionsW
+    if (cols > avail + 1 || measureDocActionsW() > docActionsW) autoFitDocCols()
+  }
+  useEffect(() => {
+    const onFit = () => docFitCheck.current()
+    window.addEventListener(FIT_EVENT, onFit)
+    return () => window.removeEventListener(FIT_EVENT, onFit)
+  }, [])
   const [showTemplate, setShowTemplate] = useState(false)
   const [showCreate, setShowCreate] = useState(false)
   const [showPL, setShowPL] = useState(true)
@@ -5704,7 +5721,7 @@ function OrdersPageInner() {
           </div>
 
           <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
-            <div ref={docTableRef} className="overflow-hidden">
+            <div ref={docTableRef} data-own-fit className="overflow-hidden">
               <table className="w-full text-sm table-fixed">
                 <colgroup>
                   <col style={{ width: docColW.docNumber }} />
