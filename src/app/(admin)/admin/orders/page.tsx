@@ -1753,8 +1753,8 @@ function CreateDocumentModal({
 
   return (<>
     <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/40 ${fullScreen ? '' : 'p-4'} ${adjustLine ? 'pl-[480px]' : ''}`}>
-      {/* Default size matches the Costing Calculator modal (max-w-4xl / max-h-90vh) */}
-      <div className={`bg-white flex flex-col relative ${fullScreen ? 'w-full h-full' : 'rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh]'}`}>
+      {/* Default size: ~81% of the screen wide, 94% tall — the size the user set as standard */}
+      <div className={`bg-white flex flex-col relative ${fullScreen ? 'w-full h-full' : 'rounded-2xl shadow-2xl w-[81vw] max-w-full h-[94vh]'}`}>
         <div className="flex items-center justify-between px-6 py-4 border-b flex-shrink-0">
           <h2 className="text-lg font-bold">
             {editDoc
