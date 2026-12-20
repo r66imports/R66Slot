@@ -50,7 +50,7 @@ export function shippingProgressFor(row: any, options: ShipmentOptionsLite): Shi
   else if (instr.includes('hold') || instr.includes('seal')) stage = 'hold'
   else if (instr.includes('checking')) stage = 'packing'
   else if (status === 'packed' || status === 'not sealed') stage = 'packed'
-  else if (status === 'printed' || status.includes('combine') || status === 'adding') stage = 'packing'
+  else if (status === 'printed' || status.includes('combine') || status.startsWith('adding')) stage = 'packing'
   else stage = 'queued'
 
   const courierValue = (row.sendVia || '').trim()

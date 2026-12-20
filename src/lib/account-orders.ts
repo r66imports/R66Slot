@@ -32,7 +32,7 @@ export interface AccountEntry {
   /** ETA(s) posted on the Pre-Order Dashboard for items linked to this document. */
   eta?: string
   items: AccountItem[]
-  /** Invoices on the admin Packing List — Ready to Ship / Shipped etc. (shipping-progress.ts). */
+  /** Invoices / Sales Orders on the admin Packing List — Ready to Ship / Shipped etc. (shipping-progress.ts). */
   shipping?: ShippingProgress
 }
 
@@ -155,7 +155,7 @@ export async function buildAccountEntries(customerId: string | undefined, email:
         depositRequired,
         depositOwed: d.preOrderDeposit && paid > 0 && short > DEPOSIT_SHORTFALL_TOLERANCE ? short : 0,
         eta: etas.join(', '),
-        ...(d.type === 'invoice' && d.docNumber && shippingByInvoice.has(String(d.docNumber).trim())
+        ...((d.type === 'invoice' || d.type === 'salesorder') && d.docNumber && shippingByInvoice.has(String(d.docNumber).trim())
           ? { shipping: shippingByInvoice.get(String(d.docNumber).trim()) }
           : {}),
         items: (d.lineItems || []).map((i: any) => ({
