@@ -3158,6 +3158,7 @@ function StyleTab({
                 { key: 'cardOldPriceColor', label: 'Old Price', def: '#9ca3af' },
                 { key: 'cardDiscountColor', label: 'Discount %', def: '#f59e0b' },
                 { key: 'cardStockColor', label: 'In Stock', def: '#16a34a' },
+                { key: 'cardSoldOutColor', label: 'Sold Out', def: '#9ca3af' },
               ] as const).map(({ key, label, def }) => (
                 <div key={key}>
                   <label className="block text-[10px] text-gray-500 mb-1 font-play">{label}</label>

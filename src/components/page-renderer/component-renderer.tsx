@@ -142,6 +142,7 @@ function ProductGridLive({
               const discountColor = (settings.cardDiscountColor as string) || '#f59e0b'
               const stockColor = (settings.cardStockColor as string) || '#16a34a'
               const oldPriceColor = (settings.cardOldPriceColor as string) || '#9ca3af'
+              const soldOutColor = (settings.cardSoldOutColor as string) || '#9ca3af'
               const metaFontSize = szMap[(settings.cardMetaSize as string) || 'xs'] || '10px'
               const titleFontSize = szMap[(settings.cardTitleSize as string) || 'md'] || '14px'
               const priceFontSize = szMap[(settings.cardPriceSize as string) || 'md'] || '14px'
@@ -213,7 +214,7 @@ function ProductGridLive({
                     )
                   )}
                   {showStockQty && (!p.isPreOrder || p.quantity <= 0) && (
-                    <p className={`text-xs font-medium mb-2 ${p.quantity > 0 ? '' : 'text-gray-400'}`} style={p.quantity > 0 ? { color: stockColor } : undefined}>
+                    <p className="text-xs font-medium mb-2" style={{ color: p.quantity > 0 ? stockColor : soldOutColor }}>
                       {p.quantity > 0 ? `${p.quantity} in stock` : 'Sold Out'}
                     </p>
                   )}
