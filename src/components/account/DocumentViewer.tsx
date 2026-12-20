@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { SHIPPING_STAGE_COLOR, type ShippingProgress } from '@/lib/shipping-progress'
+import { type ShippingProgress } from '@/lib/shipping-progress'
+import PackingListBadges from '@/components/orders/PackingListBadges'
 
 interface LoadedDoc {
   docNumber: string
@@ -95,10 +96,11 @@ export default function DocumentViewer({ id, shipping, onClose }: { id: string; 
         <span className="text-gray-300 text-sm font-medium mr-auto truncate">
           {doc ? `${doc.label} ${doc.docNumber}` : ''}
           {shipping && (
-            <span className={`ml-2 inline-block text-xs px-2 py-0.5 rounded-full font-semibold ${SHIPPING_STAGE_COLOR[shipping.stage]} ${shipping.stage === 'shipped' ? 'ring-1 ring-gray-500' : ''}`}>
-              🚚 {shipping.label}
-              {shipping.stage === 'shipped' && shipping.courier ? ` · ${shipping.courier}` : ''}
-              {shipping.stage === 'shipped' && shipping.trackingNumber ? ` · ${shipping.trackingNumber}` : ''}
+            <span className="ml-2 inline-flex flex-wrap items-center gap-1 align-middle">
+              <PackingListBadges shipping={shipping} />
+              {(shipping.courier || shipping.trackingNumber) && (
+                <span className="text-xs text-gray-300">{[shipping.courier, shipping.trackingNumber].filter(Boolean).join(' · ')}</span>
+              )}
             </span>
           )}
         </span>

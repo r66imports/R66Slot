@@ -17,9 +17,14 @@ export interface ShippingProgress {
   courier?: string
   trackingNumber?: string
   updatedAt?: string
+  /** Packing List Status / Instructions exactly as entered (dropdown label + colour). Shown on Orders + client Back Office. */
+  packingStatus?: PackingTag
+  packingInstruction?: PackingTag
 }
 
-interface Opt { value: string; label: string }
+export interface PackingTag { label: string; color: string }
+
+interface Opt { value: string; label: string; color?: string }
 interface ShipmentOptionsLite { statuses?: Opt[]; instructions?: Opt[]; couriers?: Opt[] }
 
 const LABELS: Record<ShippingStage, string> = {
@@ -39,6 +44,13 @@ function labelOf(list: Opt[] | undefined, value: string): string {
   return (hit?.label || v).trim().toLowerCase()
 }
 
+function tagOf(list: Opt[] | undefined, value: string): PackingTag | undefined {
+  const v = (value || '').trim()
+  if (!v) return undefined
+  const hit = (list || []).find((o) => o.value === v)
+  return { label: (hit?.label || v).trim(), color: hit?.color || 'gray' }
+}
+
 export function shippingProgressFor(row: any, options: ShipmentOptionsLite): ShippingProgress {
   const instr = labelOf(options.instructions, row.instruction)
   const status = labelOf(options.statuses, row.status)
@@ -56,10 +68,13 @@ export function shippingProgressFor(row: any, options: ShipmentOptionsLite): Shi
   const courierValue = (row.sendVia || '').trim()
   const courierHit = (options.couriers || []).find((o) => o.value === courierValue)
   const out: ShippingProgress = { stage, label: LABELS[stage], updatedAt: row.updatedAt || row.createdAt || '' }
-  if (stage === 'shipped') {
-    if (courierValue) out.courier = courierHit?.label || courierValue
-    if ((row.trackingNumber || '').trim()) out.trackingNumber = row.trackingNumber.trim()
-  }
+  const ps = tagOf(options.statuses, row.status)
+  const pi = tagOf(options.instructions, row.instruction)
+  if (ps) out.packingStatus = ps
+  if (pi) out.packingInstruction = pi
+  // Courier (Send Via) + tracking go to the client Back Office whenever filled in, at any stage.
+  if (courierValue) out.courier = courierHit?.label || courierValue
+  if ((row.trackingNumber || '').trim()) out.trackingNumber = row.trackingNumber.trim()
   return out
 }
 
@@ -85,4 +100,21 @@ export const SHIPPING_STAGE_COLOR: Record<ShippingStage, string> = {
   packed: 'bg-emerald-100 text-emerald-700',
   packing: 'bg-blue-100 text-blue-700',
   queued: 'bg-gray-100 text-gray-600',
+}
+
+/** Invoice flagged sentToPackingList but with no Packing List row yet. */
+export const SENT_TO_PACKING_LIST: ShippingProgress = { stage: 'queued', label: 'Sent to Packing List' }
+
+/** Same pill colours as the Packing List page dropdowns (admin/shipments). */
+export const PACKING_TAG_PILL: Record<string, string> = {
+  yellow: 'bg-yellow-100 text-yellow-800 border border-yellow-300',
+  green:  'bg-green-100 text-green-800 border border-green-200',
+  red:    'bg-red-100 text-red-800 border border-red-200',
+  blue:   'bg-blue-100 text-blue-800 border border-blue-200',
+  orange: 'bg-orange-100 text-orange-800 border border-orange-200',
+  indigo: 'bg-indigo-100 text-indigo-800 border border-indigo-200',
+  teal:   'bg-teal-100 text-teal-800 border border-teal-200',
+  pink:   'bg-pink-100 text-pink-800 border border-pink-200',
+  dark:   'bg-gray-800 text-white border border-gray-700',
+  gray:   'bg-gray-100 text-gray-600 border border-gray-200',
 }

@@ -1,5 +1,7 @@
 ﻿'use client'
 
+import PackingListBadges from '@/components/orders/PackingListBadges'
+import { shippingProgressMap, SENT_TO_PACKING_LIST, type ShippingProgress } from '@/lib/shipping-progress'
 import { useState, useEffect, useCallback, useRef, Suspense } from 'react'
 import { shippingLabel } from '@/lib/shipping-options'
 import { useSearchParams } from 'next/navigation'
@@ -3753,6 +3755,8 @@ function OrdersPageInner() {
   const [docPageSize, setDocPageSize] = useState(50)
   const [docPage, setDocPage] = useState(1)
   const [packingListResult, setPackingListResult] = useState<string | null>(null)
+  // Packing List Status / Instructions per document number (shipping-progress.ts)
+  const [packingByInvoice, setPackingByInvoice] = useState<Map<string, ShippingProgress>>(new Map())
   const [driveUploading, setDriveUploading] = useState<string | null>(null) // doc.id being uploaded
   const [soToInvoiceResult, setSoToInvoiceResult] = useState<string | null>(null)
   const [stickyError, setStickyError] = useState<string | null>(null)
@@ -4704,9 +4708,13 @@ function OrdersPageInner() {
       }
 
       // Shipment-log packing-list badge sync — fire-and-forget
-      fetch('/api/admin/shipment-log').then(async (plRes) => {
+      Promise.all([
+        fetch('/api/admin/shipment-log'),
+        fetch('/api/admin/shipments/options').then(r => r.ok ? r.json() : {}).catch(() => ({})),
+      ]).then(async ([plRes, plOptions]) => {
         if (!plRes.ok) return
         const plEntries: { invoiceNumber: string }[] = await plRes.json()
+        setPackingByInvoice(shippingProgressMap(plEntries, plOptions || {}))
         const plNums = new Set(plEntries.map((e) => e.invoiceNumber?.trim()).filter(Boolean))
         const unflagged = (docs ?? []).filter((d: any) => d.type === 'invoice' && plNums.has(d.docNumber) && !d.sentToPackingList)
         for (const d of unflagged) {
@@ -5872,10 +5880,8 @@ function OrdersPageInner() {
                         <td className="py-3 px-4 text-center">
                           <div className="flex flex-col items-center gap-1">
                             <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-bold capitalize ${DOC_STATUS_COLORS[doc.status] ?? 'bg-gray-100 text-gray-600'}`}>{doc.status}</span>
-                            {(doc as any).sentToPackingList && (
-                              <span title="Sent to Packing List">
-                                <svg className="w-5 h-5 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10" /></svg>
-                              </span>
+                            {(doc.type === 'invoice' || doc.type === 'salesorder') && (
+                              <PackingListBadges shipping={packingByInvoice.get(String(doc.docNumber || '').trim()) ?? ((doc as any).sentToPackingList ? SENT_TO_PACKING_LIST : undefined)} />
                             )}
                           </div>
                         </td>

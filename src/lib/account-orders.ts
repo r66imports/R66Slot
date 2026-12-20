@@ -1,7 +1,7 @@
 import { blobRead } from '@/lib/blob-storage'
 import { DEPOSIT_SHORTFALL_TOLERANCE } from '@/lib/payment-math'
 import { lineSku, sameSku } from '@/lib/line-sku'
-import { shippingProgressMap, type ShippingProgress } from '@/lib/shipping-progress'
+import { shippingProgressMap, SENT_TO_PACKING_LIST, type ShippingProgress } from '@/lib/shipping-progress'
 
 export interface AccountItem {
   sku: string
@@ -157,7 +157,7 @@ export async function buildAccountEntries(customerId: string | undefined, email:
         eta: etas.join(', '),
         ...((d.type === 'invoice' || d.type === 'salesorder') && d.docNumber && shippingByInvoice.has(String(d.docNumber).trim())
           ? { shipping: shippingByInvoice.get(String(d.docNumber).trim()) }
-          : {}),
+          : (d.type === 'invoice' || d.type === 'salesorder') && d.sentToPackingList ? { shipping: SENT_TO_PACKING_LIST } : {}),
         items: (d.lineItems || []).map((i: any) => ({
           sku: i.sku || '',
           description: i.description || '',
