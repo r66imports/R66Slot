@@ -6,6 +6,8 @@
  * document here and every path follows. Pure string building — safe on server and client.
  */
 
+import { docDepositBreakdown } from '@/lib/payment-math'
+
 export type DocType = 'quote' | 'salesorder' | 'invoice'
 
 export interface DocLineItem {
@@ -209,7 +211,7 @@ export function generateDocHTML(data: DocViewData, template: OrderTemplate, sele
   const creditAppliedHTML = data.creditApplied || 0
   const amountPaidHTML = data.amountPaid || 0
   // depositHTML is often already folded into amountPaidHTML once recorded as a payment — take whichever is larger so it isn't counted twice
-  const remainingHTML = total - Math.max(depositHTML, amountPaidHTML) - creditAppliedHTML
+  const { depositStillDue: depositStillDueHTML, balance: remainingHTML } = docDepositBreakdown({ docType: data.docType, total, deposit: depositHTML, amountPaid: amountPaidHTML, creditApplied: creditAppliedHTML })
   const activeImages = (template.imageBlock ?? []).filter(Boolean).map(u => abs(normalizeMediaUrl(u)))
   const logoUrlHTML = abs(normalizeMediaUrl(template.logoUrl || ''))
 
@@ -311,6 +313,7 @@ export function generateDocHTML(data: DocViewData, template: OrderTemplate, sele
       ${creditAppliedHTML > 0 ? `<div style="display:flex;justify-content:space-between;padding:6px 0;margin-top:4px;border-top:1px solid #d1fae5"><span style="color:#16a34a;font-weight:600">Credit Applied</span><span style="color:#16a34a;font-weight:600">-${fmtPrice(creditAppliedHTML)}</span></div>` : ''}
       ${itemisedPayments(data).map(p => `<div style="display:flex;justify-content:space-between;padding:2px 0;margin-top:2px;font-size:11px;color:#60a5fa"><span style="padding-left:12px">${p.label}</span><span>-${fmtPrice(p.amount)}</span></div>`).join('')}
       ${amountPaidHTML > 0 ? `<div style="display:flex;justify-content:space-between;padding:6px 0;margin-top:4px;border-top:1px solid #dbeafe"><span style="color:#2563eb;font-weight:600">${amountPaidLabel(data)}</span><span style="color:#2563eb;font-weight:600">-${fmtPrice(amountPaidHTML)}</span></div>` : ''}
+      ${depositStillDueHTML > 0.005 ? `<div style="display:flex;justify-content:space-between;padding:6px 0;margin-top:4px;border-top:1px solid #fee2e2"><span style="color:#dc2626;font-weight:700">Deposit Still Due</span><span style="color:#dc2626;font-weight:700">${fmtPrice(depositStillDueHTML)}</span></div>` : ''}
       ${remainingHTML > 0.005 ? `<div style="display:flex;justify-content:space-between;padding:8px 12px;margin-top:4px;background:#ea580c;color:white;border-radius:8px;font-weight:700"><span>${data.docType === 'quote' ? 'BALANCE ON ARRIVAL' : 'BALANCE DUE'}</span><span>${fmtPrice(remainingHTML)}</span></div>` : ''}
     </div>
   </div>

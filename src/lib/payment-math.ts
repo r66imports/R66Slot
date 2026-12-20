@@ -116,6 +116,38 @@ export function depositShortfall(doc: PaymentDoc | null | undefined): number {
 }
 
 /**
+ * Totals-block figures for a printed / emailed document (all four output paths).
+ *
+ * On a Quote / Pre Order Deposit that has a deposit and a part payment, the block reads:
+ *   TOTAL → Deposit to Pay → Amount Paid → Deposit Still Due → Balance on Arrival
+ * where Deposit Still Due = deposit − (paid + credit), and Balance on Arrival = total − deposit
+ * (the part that is only due when the stock lands). Once the deposit is met, Still Due is 0 and
+ * the balance is total − everything received. Invoices / SOs keep the old single balance.
+ * Unlike depositShortfall (Orders list flag) there is no R100 tolerance: the document shows
+ * exactly what is owed. (Ported from R66Emporium 670a52a3, 20 Dec 2026.)
+ */
+export function docDepositBreakdown(args: {
+  docType: string
+  total: number
+  deposit: number
+  amountPaid: number
+  creditApplied: number
+}): { depositStillDue: number; balance: number } {
+  const { docType, total, deposit } = args
+  const paid = args.amountPaid || 0
+  const credit = args.creditApplied || 0
+  const r2 = (n: number) => Math.round(n * 100) / 100
+  if (docType === 'quote' && deposit > 0) {
+    const received = paid + credit
+    const depositStillDue = received > 0.005 ? Math.max(0, r2(deposit - received)) : 0
+    return { depositStillDue, balance: r2(total - Math.max(deposit, received)) }
+  }
+  // deposit is often already folded into amountPaid once recorded as a payment — take whichever
+  // is larger so it isn't counted twice
+  return { depositStillDue: 0, balance: total - Math.max(deposit, paid) - credit }
+}
+
+/**
  * Money considered settled against the document.
  *
  * A legacy deposit is usually folded into amountPaid once recorded as a payment, so the two

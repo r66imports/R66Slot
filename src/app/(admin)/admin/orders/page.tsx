@@ -11,6 +11,7 @@ import { useAnchoredMenu } from '@/hooks/use-anchored-menu'
 import {
   settledAmount, balanceDue as calcBalanceDue, overpaymentFor,
   depositAsSettled, paymentWarnings, documentTotal, depositShortfall, depositDue,
+  docDepositBreakdown,
 } from '@/lib/payment-math'
 import { tagPaymentsFromQuote, mergeQuoteRefs, quoteDepositNote } from '@/lib/quote-merge'
 import { useAdminAuth } from '@/lib/admin-auth-context'
@@ -467,8 +468,16 @@ function DocumentBody({
             </div>
           )}
           {(() => {
-            // deposit is often already folded into amountPaid once recorded as a payment — take whichever is larger so it isn't counted twice
-            const remaining = total - Math.max(deposit, data.amountPaid || 0) - (data.creditApplied || 0)
+            const { depositStillDue } = docDepositBreakdown({ docType: data.docType, total, deposit, amountPaid: data.amountPaid || 0, creditApplied: data.creditApplied || 0 })
+            return depositStillDue > 0.005 ? (
+              <div className="flex justify-between py-1 border-b border-red-100 text-sm mt-1">
+                <span className="text-red-600 font-bold">Deposit Still Due</span>
+                <span className="font-bold text-red-600">{fmtPrice(depositStillDue)}</span>
+              </div>
+            ) : null
+          })()}
+          {(() => {
+            const remaining = docDepositBreakdown({ docType: data.docType, total, deposit, amountPaid: data.amountPaid || 0, creditApplied: data.creditApplied || 0 }).balance
             return remaining > 0.005 ? (
               <div className="flex justify-between py-2 bg-orange-600 text-white px-3 rounded-lg text-sm font-bold mt-1">
                 <span>{data.docType === 'quote' ? 'BALANCE ON ARRIVAL' : 'BALANCE DUE'}</span>
@@ -2667,6 +2676,7 @@ async function doEmail(data: DocViewData, template: OrderTemplate, selectedBankA
   const total = subtotal - discountAmt + shippingEmail
   // Recompute fresh from the live total for % based Pre Order Deposits — see note in DocumentBody
   const liveDepositEmail = data.preOrderDeposit && data.depositPct ? Math.round(total * data.depositPct / 100 * 100) / 100 : (data.depositPaid || 0)
+  const emailBreakdown = docDepositBreakdown({ docType: data.docType, total, deposit: liveDepositEmail, amountPaid: data.amountPaid || 0, creditApplied: data.creditApplied || 0 })
   const subject = `${docLabel} ${data.docNumber} – ${template.companyName || 'R66 Slot'}`
   const lines = data.lineItems.map((li, i) =>
     `  ${i + 1}. ${li.description}  ×${li.qty}  @  ${fmtPrice(li.unitPrice)}${(li.discountPct || 0) > 0 ? `  -${li.discountPct}%` : ''}  =  ${fmtPrice(lineAmt(li))}`
@@ -2696,7 +2706,8 @@ async function doEmail(data: DocViewData, template: OrderTemplate, selectedBankA
     ...((data.creditApplied || 0) > 0 ? [`Credit Applied:  -${fmtPrice(data.creditApplied)}`] : []),
     ...itemisedPayments(data).map(p => `   ${p.label}:  -${fmtPrice(p.amount)}`),
     ...((data.amountPaid || 0) > 0 ? [`${amountPaidLabel(data)}:  -${fmtPrice(data.amountPaid)}`] : []),
-    ...((total - Math.max(liveDepositEmail, data.amountPaid || 0) - (data.creditApplied || 0)) > 0.005 ? [`${data.docType === 'quote' ? 'BALANCE ON ARRIVAL' : 'BALANCE DUE'}:  ${fmtPrice(total - Math.max(liveDepositEmail, data.amountPaid || 0) - (data.creditApplied || 0))}`] : []),
+    ...(emailBreakdown.depositStillDue > 0.005 ? [`Deposit Still Due:  ${fmtPrice(emailBreakdown.depositStillDue)}`] : []),
+    ...(emailBreakdown.balance > 0.005 ? [`${data.docType === 'quote' ? 'BALANCE ON ARRIVAL' : 'BALANCE DUE'}:  ${fmtPrice(emailBreakdown.balance)}`] : []),
     ...(data.shippingMethod ? [`Shipping via:  ${data.shippingMethod}`] : []),
     ...(data.trackingNumber ? [`Tracking #:  ${data.trackingNumber}`] : []),
     banking,
@@ -2896,8 +2907,7 @@ async function doDownload(data: DocViewData, template: OrderTemplate, selectedBa
   const creditAppliedPDF = data.creditApplied || 0
   const amountPaidPDF = data.amountPaid || 0
   const depositPDF = data.preOrderDeposit && data.depositPct ? Math.round(total * data.depositPct / 100 * 100) / 100 : (data.depositPaid || 0)
-  // depositPDF is often already folded into amountPaidPDF once recorded as a payment — take whichever is larger so it isn't counted twice
-  const remainingPDF = total - Math.max(depositPDF, amountPaidPDF) - creditAppliedPDF
+  const { depositStillDue: depositStillDuePDF, balance: remainingPDF } = docDepositBreakdown({ docType: data.docType, total, deposit: depositPDF, amountPaid: amountPaidPDF, creditApplied: creditAppliedPDF })
 
   const hasDiscountsPDF = data.lineItems.some(li => (li.discountPct || 0) > 0)
   const numCols = hasDiscountsPDF ? 5 : 4
@@ -2926,6 +2936,8 @@ async function doDownload(data: DocViewData, template: OrderTemplate, selectedBa
     paymentRowIdx.push(footRows.length - 1)
   }
   if (amountPaidPDF > 0) { footRows.push(mkFoot(amountPaidLabel(data), `-${fmtPrice(amountPaidPDF)}`)); amountPaidIdx = footRows.length - 1 }
+  let depositStillDueIdx = -1
+  if (depositStillDuePDF > 0.005) { footRows.push(mkFoot('Deposit Still Due', fmtPrice(depositStillDuePDF))); depositStillDueIdx = footRows.length - 1 }
   if (remainingPDF > 0.005) { footRows.push(mkFoot(data.docType === 'quote' ? 'BALANCE ON ARRIVAL' : 'BALANCE DUE', fmtPrice(remainingPDF))); balanceDueIdx = footRows.length - 1 }
 
   const pdfHead = hasDiscountsPDF
@@ -2989,6 +3001,10 @@ async function doDownload(data: DocViewData, template: OrderTemplate, selectedBa
       }
       if (amountPaidIdx >= 0 && hookData.row.index === amountPaidIdx) {
         hookData.cell.styles.textColor = [37, 99, 235]
+        hookData.cell.styles.fontStyle = 'bold'
+      }
+      if (depositStillDueIdx >= 0 && hookData.row.index === depositStillDueIdx) {
+        hookData.cell.styles.textColor = [220, 38, 38]
         hookData.cell.styles.fontStyle = 'bold'
       }
       if (balanceDueIdx >= 0 && hookData.row.index === balanceDueIdx) {
