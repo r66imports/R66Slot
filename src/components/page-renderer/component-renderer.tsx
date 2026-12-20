@@ -139,6 +139,8 @@ function ProductGridLive({
               const metaColor = (settings.cardMetaColor as string) || '#000000'
               const titleColor = (settings.cardTitleColor as string) || '#000000'
               const priceColor = (settings.cardPriceColor as string) || '#dc2626'
+              const discountColor = (settings.cardDiscountColor as string) || '#f59e0b'
+              const stockColor = (settings.cardStockColor as string) || '#16a34a'
               const metaFontSize = szMap[(settings.cardMetaSize as string) || 'xs'] || '10px'
               const titleFontSize = szMap[(settings.cardTitleSize as string) || 'md'] || '14px'
               const priceFontSize = szMap[(settings.cardPriceSize as string) || 'md'] || '14px'
@@ -197,7 +199,7 @@ function ProductGridLive({
                       <div className="mb-1">
                         <div className="flex items-baseline gap-1.5 flex-wrap">
                           <span className="line-through text-gray-400" style={{ fontSize: metaFontSize }}>{formatRand(p.price)}</span>
-                          <span className="font-bold" style={{ fontSize: metaFontSize, color: '#f59e0b' }}>
+                          <span className="font-bold" style={{ fontSize: metaFontSize, color: discountColor }}>
                             -{Number.isInteger(retailDiscountPct(p)) ? retailDiscountPct(p) : retailDiscountPct(p).toFixed(1)}%
                           </span>
                         </div>
@@ -210,7 +212,7 @@ function ProductGridLive({
                     )
                   )}
                   {showStockQty && (!p.isPreOrder || p.quantity <= 0) && (
-                    <p className={`text-xs font-medium mb-2 ${p.quantity > 0 ? 'text-green-600' : 'text-gray-400'}`}>
+                    <p className={`text-xs font-medium mb-2 ${p.quantity > 0 ? '' : 'text-gray-400'}`} style={p.quantity > 0 ? { color: stockColor } : undefined}>
                       {p.quantity > 0 ? `${p.quantity} in stock` : 'Sold Out'}
                     </p>
                   )}
