@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo } from 'react'
 import Link from 'next/link'
 import DocumentViewer from '@/components/account/DocumentViewer'
+import { SHIPPING_STAGE_COLOR } from '@/lib/shipping-progress'
 
 import type { AccountEntry, AccountItem } from '@/lib/account-orders'
 import { buildStatementHtml, fmtAmount, getOutstanding } from '@/lib/account-documents'
@@ -413,7 +414,19 @@ export default function OrdersPage() {
                             Pre Order Deposit
                           </span>
                         )}
+                        {entry.shipping && (
+                          <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${SHIPPING_STAGE_COLOR[entry.shipping.stage]}`} title="Shipping progress">
+                            🚚 {entry.shipping.label}
+                          </span>
+                        )}
                       </div>
+                      {entry.shipping?.stage === 'shipped' && (entry.shipping.courier || entry.shipping.trackingNumber) && (
+                        <p className="text-xs text-gray-600 mt-0.5">
+                          {entry.shipping.courier ? `Via ${entry.shipping.courier}` : ''}
+                          {entry.shipping.courier && entry.shipping.trackingNumber ? ' · ' : ''}
+                          {entry.shipping.trackingNumber ? <>Tracking <span className="font-mono font-semibold">{entry.shipping.trackingNumber}</span></> : ''}
+                        </p>
+                      )}
                       <p className="text-sm text-gray-500 mt-0.5 truncate">{itemSummary}</p>
                       {/* Quotes: ETA per car, as posted on the Pre-Order Dashboard */}
                       {entry.status !== 'archived' && entry.items.some(i => i.eta) && (
@@ -484,7 +497,7 @@ export default function OrdersPage() {
         )}
       </div>
 
-      {viewingId && <DocumentViewer id={viewingId} onClose={() => setViewingId(null)} />}
+      {viewingId && <DocumentViewer id={viewingId} shipping={entries.find((e) => e.id === viewingId)?.shipping} onClose={() => setViewingId(null)} />}
     </div>
   )
 }

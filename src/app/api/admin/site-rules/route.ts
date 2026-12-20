@@ -616,6 +616,14 @@ const DEFAULT_RULES: SiteRule[] = [
     appliesTo: ['Supplier Catalogue', 'Suppliers'],
     category: 'Orders',
   },
+  {
+    id: 'packing_list_client_shipping_status',
+    name: 'Rule 73 — Packing List Status Shows on the Client\'s Invoice',
+    description: `Once an invoice is sent to the Packing List (/admin/shipments), the client sees its shipping progress in their Back Office (My Account → Orders) — a 🚚 badge on the invoice row and in the invoice viewer header. It is read live from the Packing List row whose Invoice matches the document number (newest row wins if listed twice), so every Packing List edit shows on the client side at once; nothing is copied onto the invoice. Mapping (Instructions and Status resolve through their dropdown labels): Instruction "Shipped" or Status "Sent" → Shipped (with courier from Send Via and the tracking number, when filled in); Instruction containing "Ready" or "Waybill" (Ready to Ship, Combined Shipment Ready, Waybill Saved, Print Waybill, Create Shipment Waybill) → Ready to Ship; "Ships With next Shipment" → Ships With Next Shipment; Instruction containing "Hold" or "Seal" (Hold, Pack/Hold, Pack Don't Seal) → On Hold; "Checking" → Being Packed; else Status "Packed" / "Not Sealed" → Packed; Status "Printed" / "Combine Items" / "Adding" → Being Packed; anything else → In Packing Queue. Internal wording never reaches the client. Invoices not on the Packing List show no badge. Logic: src/lib/shipping-progress.ts, joined in buildAccountEntries (src/lib/account-orders.ts).`,
+    active: true,
+    appliesTo: ['Packing List', 'Customer Account', 'Admin Invoices'],
+    category: 'Orders',
+  },
 ]
 
 export async function GET() {

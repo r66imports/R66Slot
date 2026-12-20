@@ -1,6 +1,7 @@
 import { blobRead } from '@/lib/blob-storage'
 import { DEPOSIT_SHORTFALL_TOLERANCE } from '@/lib/payment-math'
 import { lineSku, sameSku } from '@/lib/line-sku'
+import { shippingProgressMap, type ShippingProgress } from '@/lib/shipping-progress'
 
 export interface AccountItem {
   sku: string
@@ -31,6 +32,8 @@ export interface AccountEntry {
   /** ETA(s) posted on the Pre-Order Dashboard for items linked to this document. */
   eta?: string
   items: AccountItem[]
+  /** Invoices on the admin Packing List — Ready to Ship / Shipped etc. (shipping-progress.ts). */
+  shipping?: ShippingProgress
 }
 
 /** Pre-Order Dashboard items whose customer row links to this document. */
@@ -53,13 +56,16 @@ export function lineEtaFrom(li: any, linkedItems: any[]): string {
 export async function buildAccountEntries(customerId: string | undefined, email: string): Promise<AccountEntry[]> {
   const customerEmail = email.toLowerCase()
   const decoded = { id: customerId }
-  const [preorders, checkoutOrders, backorders, documents, dashboardItems] = await Promise.all([
+  const [preorders, checkoutOrders, backorders, documents, dashboardItems, shipmentLog, shipmentOptions] = await Promise.all([
     blobRead<any[]>('data/preorder-list.json', []),
     blobRead<any[]>('data/checkout-orders.json', []),
     blobRead<any[]>('data/backorders.json', []),
     blobRead<any[]>('data/order-documents.json', []),
     blobRead<any[]>('data/preorder-dashboard.json', []),
+    blobRead<any[]>('data/shipment-log.json', []),
+    blobRead<any>('data/shipment-options.json', {}),
   ])
+  const shippingByInvoice = shippingProgressMap(shipmentLog, shipmentOptions || {})
 
   // Blank id / email never match — otherwise a token missing one would match every record missing it.
   const matchesCustomer = (o: any) =>
@@ -149,6 +155,9 @@ export async function buildAccountEntries(customerId: string | undefined, email:
         depositRequired,
         depositOwed: d.preOrderDeposit && paid > 0 && short > DEPOSIT_SHORTFALL_TOLERANCE ? short : 0,
         eta: etas.join(', '),
+        ...(d.type === 'invoice' && d.docNumber && shippingByInvoice.has(String(d.docNumber).trim())
+          ? { shipping: shippingByInvoice.get(String(d.docNumber).trim()) }
+          : {}),
         items: (d.lineItems || []).map((i: any) => ({
           sku: i.sku || '',
           description: i.description || '',

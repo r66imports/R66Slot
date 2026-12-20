@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { SHIPPING_STAGE_COLOR, type ShippingProgress } from '@/lib/shipping-progress'
 
 interface LoadedDoc {
   docNumber: string
@@ -13,7 +14,7 @@ interface LoadedDoc {
  * The HTML comes from /api/account/documents/[id], built by the same generator admin
  * prints with — what the client sees here is the document admin sent.
  */
-export default function DocumentViewer({ id, onClose }: { id: string; onClose: () => void }) {
+export default function DocumentViewer({ id, shipping, onClose }: { id: string; shipping?: ShippingProgress; onClose: () => void }) {
   const [doc, setDoc] = useState<LoadedDoc | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState<'download' | 'email' | null>(null)
@@ -93,6 +94,13 @@ export default function DocumentViewer({ id, onClose }: { id: string; onClose: (
         <button onClick={onClose} className={`${btn} bg-gray-700 text-white hover:bg-gray-600`}>✕ Close</button>
         <span className="text-gray-300 text-sm font-medium mr-auto truncate">
           {doc ? `${doc.label} ${doc.docNumber}` : ''}
+          {shipping && (
+            <span className={`ml-2 inline-block text-xs px-2 py-0.5 rounded-full font-semibold ${SHIPPING_STAGE_COLOR[shipping.stage]} ${shipping.stage === 'shipped' ? 'ring-1 ring-gray-500' : ''}`}>
+              🚚 {shipping.label}
+              {shipping.stage === 'shipped' && shipping.courier ? ` · ${shipping.courier}` : ''}
+              {shipping.stage === 'shipped' && shipping.trackingNumber ? ` · ${shipping.trackingNumber}` : ''}
+            </span>
+          )}
         </span>
         {note && <span className={`text-xs font-semibold ${note.ok ? 'text-green-400' : 'text-red-400'}`}>{note.text}</span>}
         <button onClick={() => frameRef.current?.contentWindow?.print()} disabled={!doc || busy !== null}
