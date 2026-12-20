@@ -144,6 +144,13 @@ const NAMED_LABEL: Record<string, string> = {
 const SIZE_TOKEN = /^text-(?:xs|sm|base|lg|xl|[2-6]xl|\[\d+(?:\.\d+)?(?:px|rem)\])$/
 const MIN_PX = 8
 const MAX_PX = 40
+/** Text size presets in Theme settings — px added to every standard size. */
+const SIZE_PRESETS = [
+  { label: 'Small', by: 0 },
+  { label: 'Medium', by: 2 },
+  { label: 'Large', by: 4 },
+  { label: 'Extra large', by: 6 },
+] as const
 
 function defaultPx(token: string): number {
   if (token === 'base') return 16
@@ -770,6 +777,16 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
     for (const { token } of sizes) next[token] = Math.min(MAX_PX, Math.max(MIN_PX, pxOf(token) + by))
     update(next)
   }
+  /** Size presets: every size on the page = its standard size + the step.
+   *  Small is the standard admin sizes. */
+  const applyPreset = (by: number) => {
+    const next: FontMap = {}
+    for (const { token } of sizes) next[token] = Math.min(MAX_PX, Math.max(MIN_PX, defaultPx(token) + by))
+    update(next)
+  }
+  const activePreset = SIZE_PRESETS.find((p) =>
+    sizes.every(({ token }) => pxOf(token) === Math.min(MAX_PX, Math.max(MIN_PX, defaultPx(token) + p.by))),
+  )?.by
   const save = () => {
     // Sizes are saved for this page only (an empty map still overrides the old
     // theme-wide one, so "all back to default" sticks here).
@@ -1055,7 +1072,23 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
           flexWrap: 'wrap',
         }}
       >
-        <span style={{ fontSize: 14, fontWeight: 600 }}>All sizes</span>
+        <span style={{ fontSize: 14, fontWeight: 600, width: '100%' }}>Text size</span>
+        {SIZE_PRESETS.map((p) => {
+          const on = activePreset === p.by
+          return (
+            <button
+              key={p.label}
+              type="button"
+              aria-pressed={on}
+              style={{ ...smallBtn, ...(on ? { background: '#2563EB', borderColor: '#2563EB', color: '#FFFFFF', fontWeight: 600 } : {}) }}
+              onClick={() => applyPreset(p.by)}
+              title={p.by ? `Every size ${p.by}px bigger than standard` : 'Standard sizes'}
+            >
+              {p.label}
+            </button>
+          )
+        })}
+        <span style={{ fontSize: 14, fontWeight: 600, width: '100%', marginTop: 6 }}>All sizes</span>
         <button type="button" style={smallBtn} onClick={() => bumpAll(-1)} title="Make every size 1px smaller">
           A−
         </button>
