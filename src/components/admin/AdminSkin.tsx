@@ -32,7 +32,7 @@
  */
 
 import { useContext, useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { usePathname } from 'next/navigation'
 import {
   ACCOUNT_SKINS,
@@ -565,6 +565,23 @@ function useAutoFit(css: string) {
   }, [css])
 }
 
+/** True between the browser's beforeprint and afterprint (Print / Save as PDF). */
+function usePrinting(): boolean {
+  const [printing, setPrinting] = useState(false)
+  useEffect(() => {
+    // flushSync so the default look is in the DOM before the browser lays out the print.
+    const on = () => flushSync(() => setPrinting(true))
+    const off = () => setPrinting(false)
+    window.addEventListener('beforeprint', on)
+    window.addEventListener('afterprint', off)
+    return () => {
+      window.removeEventListener('beforeprint', on)
+      window.removeEventListener('afterprint', off)
+    }
+  }, [])
+  return printing
+}
+
 // ── Content area ────────────────────────────────────────────────────────────
 
 /** Replaces the admin layout's <main>; applies the theme and font sizes to the
@@ -577,13 +594,16 @@ export function AdminSkinMain({
   className?: string
 }) {
   const [themeId] = useAdminThemeId()
-  const skin = getSkin(themeId)
-  const css = useAppliedStyles(skin.id)
+  const printing = usePrinting()
+  // Print / Save as PDF always uses the default look; the theme stays on screen.
+  const skin = getSkin(printing ? DEFAULT_SKIN_ID : themeId)
+  const css = useAppliedStyles(getSkin(themeId).id)
   useAutoFit(css)
 
   const extras = (
     <>
-      {css && <style data-admin-fonts>{css}</style>}
+      {/* Font/spacing edits are screen-only: a PDF is laid out by admin-print.css */}
+      {css && <style data-admin-fonts>{`@media screen{${css}}`}</style>}
       <AdminPopupMover />
     </>
   )
