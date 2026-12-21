@@ -375,6 +375,8 @@ function rulesCss(rules: StyleRule[] | null, page: string): string {
     // Hover beats the plain colours: :hover adds to the selector's weight.
     if (r.hoverBg) out.push(`${r.sel}:hover${LIFT}{background-color:${r.hoverBg}!important}`)
     if (r.hoverColor) out.push(`${r.sel}:hover${LIFT},${r.sel}:hover *${LIFT}{color:${r.hoverColor}!important}`)
+    // A switched-off button keeps the colours chosen for it, not a faded copy.
+    if (r.bg || r.color) out.push(`${s}:disabled{opacity:1!important}`)
   }
   return out.join('\n')
 }
@@ -1516,8 +1518,19 @@ function PageEditor({ selected, onSelect }: { selected: string | null; onSelect:
       e.preventDefault()
       e.stopPropagation()
     }
+    // Switched-off controls (disabled buttons, inputs) never receive a press, so
+    // while editing they let it fall through to the box behind them (CSS below)
+    // and the point is matched back to the control here — every box is pickable.
+    const hit = (e: MouseEvent): Element => {
+      let t = e.target as Element
+      for (const d of t.querySelectorAll(':disabled')) {
+        const r = d.getBoundingClientRect()
+        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) t = d
+      }
+      return t
+    }
     const onMove = (e: PointerEvent) => {
-      hovered.current = inMain(e.target) ? selectorFor(e.target as Element)?.el ?? null : null
+      hovered.current = inMain(e.target) ? selectorFor(hit(e))?.el ?? null : null
     }
     // Double-click = use the page as normal: a second click on the same item
     // within DOUBLE_MS is passed through as a plain click, so "Actions" opens its
@@ -1530,7 +1543,7 @@ function PageEditor({ selected, onSelect }: { selected: string | null; onSelect:
       if (passing || !inMain(e.target)) return
       e.preventDefault()
       e.stopPropagation()
-      const target = e.target as Element
+      const target = hit(e)
       const now = Date.now()
       if (last && last.el === target && now - last.t < DOUBLE_MS) {
         last = null
@@ -1588,7 +1601,7 @@ function PageEditor({ selected, onSelect }: { selected: string | null; onSelect:
   if (!mounted) return null
   return createPortal(
     <>
-      <style>{'main[data-admin-main], main[data-admin-main] * { cursor: crosshair !important; }'}</style>
+      <style>{'main[data-admin-main], main[data-admin-main] * { cursor: crosshair !important; } main[data-admin-main] :disabled, main[data-admin-main] :disabled * { pointer-events: none !important; }'}</style>
       <div ref={layer} aria-hidden style={{ position: 'fixed', inset: 0, zIndex: 59, pointerEvents: 'none' }} />
     </>,
     document.body,
