@@ -367,7 +367,7 @@ export default function LiveSync({ children, layoutReads = [] }: { children: Rea
         <div key={`page-${next}`} ref={nextRef} style={{ display: 'none' }} aria-hidden>{children}</div>
       )}
 
-      <div data-live-ui className="fixed bottom-4 right-4 z-[9998] font-play text-sm">
+      <div data-live-ui className="print:hidden fixed bottom-4 right-4 z-[9998] font-play text-sm">
         {open && (
           <div className="mb-2 w-80 max-h-[60vh] overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-xl">
             <Section title="On this page">

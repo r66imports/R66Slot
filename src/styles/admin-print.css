@@ -1,0 +1,98 @@
+/* ─── Admin print / Save as PDF ───────────────────────────────────────────
+ * Any admin page printed or saved to PDF comes out as a readable A4 report,
+ * whatever the theme or font sizes on screen:
+ *  - theme font/spacing edits are screen-only (AdminSkin wraps them in
+ *    @media screen) and the skin drops to the default look while printing;
+ *  - one fixed base size, so headings and tables shrink with it (rem);
+ *  - the admin header/menus and plain action buttons are left out;
+ *  - the scrolling <main> is unclipped so every page prints, not just one;
+ *  - tables fill the page width and amounts never break across lines.
+ * Scoped to pages that have the admin <main> — storefront prints untouched.
+ * Hide anything else from print with class `print:hidden` or `data-print-hide`.
+ */
+@media print {
+  @page { size: A4; margin: 12mm; }
+
+  html:has([data-admin-main]) {
+    font-size: 9pt !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  html:has([data-admin-main]) body { background: #fff !important; }
+
+  /* Unclip the app shell: h-screen + overflow-hidden would cut the PDF to one page */
+  html:has([data-admin-main]) body,
+  html:has([data-admin-main]) *:has([data-admin-main]),
+  [data-admin-main] {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+  [data-admin-main] {
+    padding: 0 !important;
+    background: #fff !important;
+    background-image: none !important;
+  }
+
+  /* Header, nav, floating pop-ups and tooltips beside <main> */
+  *:has(> [data-admin-main]) > :not([data-admin-main]),
+  [data-admin-main] [data-print-hide] {
+    display: none !important;
+  }
+
+  /* Plain text buttons outside tables are actions (Print, Excel, Back, tabs).
+     Buttons with inner markup or inside tables carry data, so they stay. */
+  [data-admin-main] button:not(:has(*)):not(table button) { display: none !important; }
+  [data-admin-main] button { border: 0 !important; background: none !important; padding: 0 !important; }
+
+  /* Form controls print as their value only */
+  [data-admin-main] select,
+  [data-admin-main] input {
+    appearance: none !important;
+    border: 0 !important;
+    background: none !important;
+    padding: 0 !important;
+    font-weight: 600;
+  }
+
+  /* Content fits the page width — no side scrolling boxes, no fit zoom */
+  [data-admin-main] .overflow-x-auto,
+  [data-admin-main] .overflow-auto,
+  [data-admin-main] .overflow-hidden { overflow: visible !important; }
+  [data-admin-main] [class*='max-w-'] { max-width: none !important; }
+  [data-admin-main] .shadow,
+  [data-admin-main] [class*='shadow-'] { box-shadow: none !important; }
+
+  [data-admin-main] table {
+    width: 100% !important;
+    min-width: 0 !important;
+    table-layout: auto !important;
+    zoom: 1 !important;
+    border-collapse: collapse;
+  }
+  [data-admin-main] th,
+  [data-admin-main] td {
+    padding: 3pt 5pt !important;
+    vertical-align: top;
+  }
+  [data-admin-main] thead { display: table-header-group; }
+  [data-admin-main] tr { break-inside: avoid; }
+
+  /* Amounts and quantities stay on one line: "R 44 030.12", never "R 44 / 030.12" */
+  [data-admin-main] td.text-right,
+  [data-admin-main] th.text-right,
+  [data-admin-main] td.text-center,
+  [data-admin-main] th.text-center,
+  [data-admin-main] .font-mono,
+  [data-admin-main] .tabular-nums,
+  [data-admin-main] .whitespace-nowrap { white-space: nowrap !important; }
+
+  /* Cards and notes don't split across pages when they fit on one */
+  [data-admin-main] .rounded-xl:not(:has(table)),
+  [data-admin-main] .rounded-2xl:not(:has(table)) { break-inside: avoid; }
+  [data-admin-main] h1,
+  [data-admin-main] h2,
+  [data-admin-main] h3 { break-after: avoid; }
+}
