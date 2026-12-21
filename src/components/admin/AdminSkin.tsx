@@ -23,7 +23,12 @@
  *
  * Scope is the admin <main> content only — the header and its menus keep the
  * site's brand colours. Theme and font choices are per admin user, per browser
- * (localStorage keyed by username); nothing is stored on the server.
+ * (localStorage keyed by username).
+ *
+ * System default (20 Dec 2026): the main Admin's theme and Admin's settings
+ * for it are copied to the server (/api/admin/admin-theme) whenever Admin saves
+ * them. Every other account uses them for anything it has not set itself — a
+ * user's own pick or own edits still win.
  */
 
 import { useContext, useEffect, useRef, useState } from 'react'
@@ -75,11 +80,94 @@ function writeLocal(key: string, value: string | null): boolean {
   try {
     if (value === null) window.localStorage.removeItem(key)
     else window.localStorage.setItem(key, value)
+    if (isMainAdminKey(key)) schedulePublish()
     return true
   } catch {
     /* private browsing or storage full — the choice just won't be remembered */
     return false
   }
+}
+
+// ── System default (the main Admin's look) ──────────────────────────────────
+
+const MAIN_ADMIN = 'Admin'
+const DEFAULTS_EVENT = 'r66-admin-theme-defaults'
+const DEFAULTS_URL = '/api/admin/admin-theme'
+
+/** Admin's stored values, keyed by what follows `storageKey('Admin')` ('' =
+ *  the theme pick, '.styles.<theme>', '.fonts.<theme>@<page>', …). */
+let systemDefaults: Record<string, string> | null = null
+let defaultsLoading: Promise<void> | null = null
+
+const isMainAdminKey = (key: string) => {
+  const base = storageKey(MAIN_ADMIN)
+  return key === base || key.startsWith(base + '.')
+}
+
+function loadSystemDefaults(): Promise<void> {
+  if (!defaultsLoading) {
+    defaultsLoading = fetch(DEFAULTS_URL, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        systemDefaults = d && typeof d.values === 'object' && d.values ? d.values : {}
+        window.dispatchEvent(new Event(DEFAULTS_EVENT))
+      })
+      .catch(() => {
+        systemDefaults = {}
+      })
+  }
+  return defaultsLoading
+}
+
+/** Everything Admin has stored for admin themes, in this browser. */
+function mainAdminValues(): Record<string, string> {
+  const base = storageKey(MAIN_ADMIN)
+  const out: Record<string, string> = {}
+  try {
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i)
+      if (k && isMainAdminKey(k)) out[k.slice(base.length)] = window.localStorage.getItem(k) ?? ''
+    }
+  } catch {
+    /* storage unavailable */
+  }
+  return out
+}
+
+let publishTimer = 0
+/** Admin saved something: send Admin's whole look to the server (debounced,
+ *  so one Save that writes several keys is one request). */
+function schedulePublish() {
+  window.clearTimeout(publishTimer)
+  publishTimer = window.setTimeout(() => {
+    const values = mainAdminValues()
+    fetch(DEFAULTS_URL, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ values }),
+    })
+      .then((r) => {
+        if (r.ok) systemDefaults = values
+      })
+      .catch(() => {})
+  }, 400)
+}
+
+/** Admin opened the admin in a browser whose saved look differs from the
+ *  server copy (e.g. saved before this existed): publish it. */
+function syncMainAdmin() {
+  loadSystemDefaults().then(() => {
+    if (JSON.stringify(mainAdminValues()) !== JSON.stringify(systemDefaults ?? {})) schedulePublish()
+  })
+}
+
+/** This user's own value; failing that, the system default (Admin's value). */
+function readSetting(username: string | null, key: string): string | null {
+  const own = readLocal(key)
+  if (own !== null || username === MAIN_ADMIN || !systemDefaults) return own
+  const base = storageKey(username)
+  if (!key.startsWith(base)) return null
+  return systemDefaults[key.slice(base.length)] ?? null
 }
 
 /** Keeps the content area and the Themes pop-up in step without a provider. */
@@ -91,15 +179,24 @@ function useAdminThemeId(): [string, (id: string) => void] {
   const [themeId, setThemeIdState] = useState(DEFAULT_SKIN_ID)
 
   useEffect(() => {
-    const stored = readLocal(storageKey(username))
-    // A retired or excluded theme falls back to Default.
-    setThemeIdState(isAdminTheme(stored) ? stored : DEFAULT_SKIN_ID)
+    const pick = () => {
+      const stored = readSetting(username, storageKey(username))
+      // A retired or excluded theme falls back to Default.
+      setThemeIdState(isAdminTheme(stored) ? stored : DEFAULT_SKIN_ID)
+    }
+    pick()
+    if (username === MAIN_ADMIN) syncMainAdmin()
+    else if (username) loadSystemDefaults()
     const onChange = (e: Event) => {
       const id = (e as CustomEvent<string>).detail
       if (isAdminTheme(id)) setThemeIdState(id)
     }
     window.addEventListener(EVENT, onChange)
-    return () => window.removeEventListener(EVENT, onChange)
+    window.addEventListener(DEFAULTS_EVENT, pick)
+    return () => {
+      window.removeEventListener(EVENT, onChange)
+      window.removeEventListener(DEFAULTS_EVENT, pick)
+    }
   }, [username])
 
   const setThemeId = (id: string) => {
@@ -192,9 +289,9 @@ function fontsCss(fonts: FontMap | null): string {
     .join('\n')
 }
 
-function readJson<T>(key: string): T | null {
+function readJson<T>(username: string | null, key: string): T | null {
   try {
-    const raw = readLocal(key)
+    const raw = readSetting(username, key)
     const parsed = raw ? JSON.parse(raw) : null
     return parsed && typeof parsed === 'object' ? (parsed as T) : null
   } catch {
@@ -205,7 +302,7 @@ function readJson<T>(key: string): T | null {
  *  to the older theme-wide map (saved before sizes were per page). */
 const pageFontsKey = (username: string | null, themeId: string, page: string) => `${fontsKey(username, themeId)}@${page}`
 const readFonts = (username: string | null, themeId: string, page: string) =>
-  readJson<FontMap>(pageFontsKey(username, themeId, page)) ?? readJson<FontMap>(fontsKey(username, themeId))
+  readJson<FontMap>(username, pageFontsKey(username, themeId, page)) ?? readJson<FontMap>(username, fontsKey(username, themeId))
 
 // ── Edited items (click-to-edit) ────────────────────────────────────────────
 
@@ -241,7 +338,7 @@ function needsPad(sel: string): boolean | undefined {
 
 const rulesKey = (username: string | null, themeId: string) => `${storageKey(username)}.styles.${themeId}`
 const readRules = (username: string | null, themeId: string) => {
-  const r = readJson<StyleRule[]>(rulesKey(username, themeId))
+  const r = readJson<StyleRule[]>(username, rulesKey(username, themeId))
   return Array.isArray(r) ? r : null
 }
 
@@ -295,14 +392,35 @@ function selectorFor(el: Element | null): { sel: string; el: Element } | null {
   return null
 }
 
-/** Selector for this one element only: its position under the admin <main>,
- *  step by step, ending in the element's own look classes. Other items styled
- *  the same way — the next button, another column — are not caught. */
+/** Siblings built the same way (same tag, same classes). */
+const alikeSiblings = (e: Element) =>
+  [...(e.parentElement?.children ?? [])].filter((s) => s !== e && s.tagName === e.tagName && s.className === e.className)
+const firstWord = (e: Element) => (e.textContent || '').trim().split(/\s+/)[0] || ''
+/** Rows of a list or table, or items drawn from one list (look-alikes that
+ *  start with the same word), repeat. Table cells are columns — never rows. */
+const isRepeatedRow = (e: Element, alike: Element[]) =>
+  !/^(TD|TH)$/.test(e.tagName) &&
+  (/^(TR|LI)$/.test(e.tagName) || alike.length >= 2 || alike.every((s) => firstWord(s) === firstWord(e)))
+
+/** Selector for this item: its place under the admin <main>, step by step,
+ *  ending in the element's own look classes. The same line in every row is
+ *  the same item (20 Dec 2026 — every "⚠ Flagged" / "Allocate →" line on
+ *  Bank Transactions, not just the row clicked), and a line still matches when
+ *  a row has an extra line above it. Look-alike items that say something
+ *  different — the next button in a toolbar, another column — are not caught. */
 function pathTo(el: Element, classes: string[]): string {
   const nth = (e: Element) => `:nth-child(${[...(e.parentElement?.children ?? [])].indexOf(e) + 1})`
-  const steps = [`${el.tagName.toLowerCase()}.${classes.map((c) => CSS.escape(c)).join('.')}${nth(el)}`]
+  const own = alikeSiblings(el)
+  const word = firstWord(el)
+  // Pin the clicked item's position only when a look-alike beside it is a different item.
+  const pinSelf = own.some((s) => firstWord(s) !== word)
+  const steps = [`${el.tagName.toLowerCase()}.${classes.map((c) => CSS.escape(c)).join('.')}${pinSelf ? nth(el) : ''}`]
   for (let p = el.parentElement; p && !p.matches('main[data-admin-main]'); p = p.parentElement) {
-    steps.unshift(`${p.tagName.toLowerCase()}${nth(p)}`)
+    const alike = alikeSiblings(p)
+    // Pinned only where it tells two different boxes apart; rows repeat, and a
+    // box with no look-alike needs no position (a line above it may come and go).
+    const pin = alike.length > 0 && !isRepeatedRow(p, alike)
+    steps.unshift(`${p.tagName.toLowerCase()}${pin ? nth(p) : ''}`)
   }
   return `main[data-admin-main] > ${steps.join(' > ')}`
 }
@@ -325,7 +443,7 @@ const bgKey = (username: string | null, themeId: string) => `${storageKey(userna
  *  theme-wide image (saved before backgrounds were per page). */
 const pageBgKey = (username: string | null, themeId: string, page: string) => `${bgKey(username, themeId)}@${page}`
 const readBg = (username: string | null, themeId: string, page: string) =>
-  readJson<BgSetting>(pageBgKey(username, themeId, page)) ?? readJson<BgSetting>(bgKey(username, themeId))
+  readJson<BgSetting>(username, pageBgKey(username, themeId, page)) ?? readJson<BgSetting>(username, bgKey(username, themeId))
 
 function bgCss(bg: BgSetting | null): string {
   if (!bg?.image) return ''
@@ -379,8 +497,17 @@ function useAppliedStyles(themeId: string): string {
       setRules(d.rules ?? readRules(username, themeId))
       setBg(d.bg ?? readBg(username, themeId, page))
     }
+    const onDefaults = () => {
+      setFonts(readFonts(username, themeId, page))
+      setRules(readRules(username, themeId))
+      setBg(readBg(username, themeId, page))
+    }
     window.addEventListener(FONT_EVENT, onChange)
-    return () => window.removeEventListener(FONT_EVENT, onChange)
+    window.addEventListener(DEFAULTS_EVENT, onDefaults)
+    return () => {
+      window.removeEventListener(FONT_EVENT, onChange)
+      window.removeEventListener(DEFAULTS_EVENT, onDefaults)
+    }
   }, [username, themeId, page])
 
   return [bgCss(bg), fontsCss(fonts), rulesCss(rules, page)].filter(Boolean).join('\n')
@@ -756,6 +883,19 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
   const [savedRules, setSavedRules] = useState<StyleRule[]>([])
   const [rules, setRules] = useState<StyleRule[]>([])
   const [selected, setSelected] = useState<{ sel: string; label: string } | null>(null)
+  // Items stepped out of with "Box around it", so "Back in" can return.
+  const [trail, setTrail] = useState<{ sel: string; label: string }[]>([])
+  const pick = (s: { sel: string; label: string } | null) => {
+    setTrail([])
+    setSelected(s)
+  }
+  /** The box the selected item sits in (the nearest one with its own look). */
+  const outer = (() => {
+    if (!selected) return null
+    const el = safeAll(selected.sel)[0]
+    const s = el?.parentElement ? selectorFor(el.parentElement) : null
+    return s ? { sel: s.sel, label: labelFor(s.el) } : null
+  })()
   const [savedBg, setSavedBg] = useState<BgSetting>(NO_BG)
   const [bgDraft, setBgDraft] = useState<BgSetting>(NO_BG)
   const [flash, setFlash] = useState('')
@@ -782,7 +922,7 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
     })
     setRules(withPad)
     if (fixed) announceFonts({ themeId, fonts: s, rules: withPad, bg: readBg(username, themeId, page) || NO_BG })
-    setSelected(null)
+    pick(null)
     const b = readBg(username, themeId, page) || NO_BG
     setSavedBg(b)
     setBgDraft(b)
@@ -884,7 +1024,7 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
         onClose={back}
         closeLabel="Back to Themes"
       />
-      {!paused && <PageEditor selected={selected?.sel ?? null} onSelect={setSelected} />}
+      {!paused && <PageEditor selected={selected?.sel ?? null} onSelect={pick} />}
       <div
         style={{
           display: 'flex',
@@ -911,7 +1051,7 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
         <div style={{ padding: '6px 0 12px', borderBottom: '1px solid #E5E7EB' }}>
           {!selected ? (
             <div style={{ fontSize: 14, color: '#4B5563', padding: '10px 12px', background: '#F3F4F6', borderRadius: 8 }}>
-              👆 Click any text, row or box on the page. Only that item changes, and only on this page — every page is edited on its own.
+              👆 Click any text, row or box on the page. That item changes — in every row of a list — on this page only. Clicked a label inside a coloured box? Use ⬆ Box around it to colour the box.
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -945,9 +1085,29 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
                     </div>
                   )}
                 </div>
-                <button type="button" style={smallBtn} onClick={() => setSelected(null)} title="Stop editing this item">
-                  Done
-                </button>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flexShrink: 0 }}>
+                  <button type="button" style={smallBtn} onClick={() => pick(null)} title="Stop editing this item">
+                    Done
+                  </button>
+                  <button type="button" style={{ ...smallBtn, opacity: outer ? 1 : 0.4 }} disabled={!outer}
+                    title="Edit the box this item sits in (e.g. the coloured box around a bold label)"
+                    onClick={() => {
+                      if (!outer || !selected) return
+                      setTrail((t) => [...t, selected])
+                      setSelected(outer)
+                    }}>
+                    ⬆ Box around it
+                  </button>
+                  {trail.length > 0 && (
+                    <button type="button" style={smallBtn} title="Back to the item inside"
+                      onClick={() => {
+                        setSelected(trail[trail.length - 1])
+                        setTrail((t) => t.slice(0, -1))
+                      }}>
+                      ⬇ Back in
+                    </button>
+                  )}
+                </div>
               </div>
               <Row label="Size">
                 <button type="button" style={smallBtn} onClick={() => editSelected({ size: Math.max(MIN_PX, curSize - 1) })}>
@@ -1095,7 +1255,7 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
               <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>Edited items on this page ({pageRules.length})</div>
               {pageRules.map((r) => (
                 <div key={`${r.page ?? '*'}|${r.sel}`} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '3px 0' }}>
-                  <button type="button" onClick={() => setSelected({ sel: r.sel, label: r.label })}
+                  <button type="button" onClick={() => pick({ sel: r.sel, label: r.label })}
                     style={{ flex: 1, minWidth: 0, textAlign: 'left', border: 0, background: 'transparent', color: '#1D4ED8', fontSize: 13, cursor: 'pointer', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', padding: 0 }}>
                     {!r.page && <span title="Saved before edits were per page — shows on every page. Editing or × here affects this page only." style={{ color: '#B45309' }}>[all pages] </span>}“{r.label}”{r.size ? ` · ${r.size}px` : ''}{r.bold !== undefined ? (r.bold ? ' · bold' : ' · normal') : ''}
                   </button>
