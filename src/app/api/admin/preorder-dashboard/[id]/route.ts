@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { blobRead, blobWrite } from '@/lib/blob-storage'
 import { uploadBase64Image, invalidateCache, syncImageToProduct } from '@/lib/preorder-helpers'
 import type { PreOrderDashboardItem } from '@/lib/preorder-helpers'
+import { syncQuoteDescriptions } from '@/lib/preorder-quote-description'
 import { priceCard } from '@/lib/preorder-dashboard-price.server'
 
 const KEY = 'data/preorder-dashboard.json'
@@ -189,7 +190,24 @@ export async function PATCH(
       await syncImageToProduct(sku, newImageUrl)
     }
 
-    return NextResponse.json(updated)
+    // Edited Item Description (or SKU) → rewrite the lines on the Quotes already made from
+    // this card, so the client's Quote / Pre Order Deposit shows the corrected text.
+    let quotesUpdated: Awaited<ReturnType<typeof syncQuoteDescriptions>> = []
+    const descChanged = 'description' in body && (updated as any).description !== (current as any).description
+    const skuChanged = 'sku' in body && (updated as any).sku !== ((current as any).sku || '').trim()
+    if (descChanged || skuChanged) {
+      quotesUpdated = await syncQuoteDescriptions({
+        oldSku: (current as any).sku || '',
+        newSku: (updated as any).sku || '',
+        description: (updated as any).description || '',
+        customers: (updated as any).customers || [],
+      }).catch((e) => {
+        console.error('[preorder-dashboard] quote description sync failed:', e)
+        return []
+      })
+    }
+
+    return NextResponse.json({ ...updated, quotesUpdated })
   } catch (error) {
     console.error('Error updating preorder dashboard item:', error)
     return NextResponse.json({ error: 'Failed to update item' }, { status: 500 })
