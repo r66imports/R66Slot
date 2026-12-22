@@ -1027,6 +1027,9 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
   const [, redraw] = useState(0)
   const info = selected ? describeItem(selected.sel) : null
   const hoverInfo = selected ? describeHover(selected.sel, current) : null
+  // The colours this page's buttons use, offered beside the palette so a
+  // picked item can match another button (blue, red, green, purple …).
+  const pageColours = selected ? buttonColours() : []
   useEffect(() => {
     if (selected) scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
   }, [selected?.sel])
@@ -1159,6 +1162,7 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
               <Row label="Text colour">
                 <ColourChoice
                   palette={palette}
+                  extra={pageColours}
                   value={current?.color}
                   fallback={toHex(firstMatchStyle(selected.sel, 'color'))}
                   onPick={(c) => editSelected({ color: c })}
@@ -1176,6 +1180,7 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
               <Row label="Background">
                 <ColourChoice
                   palette={palette}
+                  extra={pageColours}
                   value={current?.bg}
                   fallback={toHex(firstMatchStyle(selected.sel, 'backgroundColor'))}
                   onPick={(c) => editSelected({ bg: c })}
@@ -1197,6 +1202,7 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
                 <Row label="Hover text">
                   <ColourChoice
                     palette={palette}
+                    extra={pageColours}
                     value={current?.hoverColor}
                     fallback={hoverInfo?.color || '#000000'}
                     onPick={(c) => editSelected({ hoverColor: c })}
@@ -1206,6 +1212,7 @@ function FontSettings({ themeId, onBack }: { themeId: string; onBack: () => void
                 <Row label="Hover background">
                   <ColourChoice
                     palette={palette}
+                    extra={pageColours}
                     value={current?.hoverBg}
                     fallback={hoverInfo?.bg || '#FFFFFF'}
                     onPick={(c) => editSelected({ hoverBg: c })}
@@ -1612,18 +1619,23 @@ function PageEditor({ selected, onSelect }: { selected: string | null; onSelect:
  *  swatches when it has one (Ferrari, Red Bull), otherwise a few quick swatches. */
 function ColourChoice({
   palette,
+  extra = [],
   value,
   fallback,
   onPick,
   what,
 }: {
   palette?: { name: string; hex: string }[]
+  extra?: string[]
   value?: string
   fallback: string
   onPick: (c: string | undefined) => void
   what: string
 }) {
-  const swatches = palette ?? ['#FFFFFF', '#111827', '#FFCC00', '#E21B4D', '#22C55E', '#3B82F6'].map((hex) => ({ name: hex, hex }))
+  const base = palette ?? ['#FFFFFF', '#111827', '#FFCC00', '#E21B4D', '#22C55E', '#3B82F6'].map((hex) => ({ name: hex, hex }))
+  const have = new Set(base.map((c) => c.hex.toUpperCase()))
+  const fromPage = extra.filter((h) => !have.has(h)).map((hex) => ({ name: `Page button ${hex}`, hex }))
+  const swatches = [...base, ...fromPage]
   return (
     <>
       <input
@@ -1688,6 +1700,23 @@ function describeItem(sel: string): { px: number; token: string; color: string; 
     weight: parseInt(cs.fontWeight, 10) || 400,
     bg,
   }
+}
+
+/** Solid background colours of the buttons on this admin page (most used
+ *  first, at most 8). White, black and greys are left out — the quick
+ *  swatches cover those. */
+function buttonColours(): string[] {
+  const count = new Map<string, number>()
+  document.querySelectorAll('main[data-admin-main] button, main[data-admin-main] a').forEach((el) => {
+    const bg = getComputedStyle(el).backgroundColor
+    const alpha = (bg.match(/[\d.]+/g) || [])[3]
+    if (alpha !== undefined && parseFloat(alpha) < 0.5) return
+    const hex = toHex(bg).toUpperCase()
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+    if (Math.max(r, g, b) - Math.min(r, g, b) < 24) return
+    count.set(hex, (count.get(hex) || 0) + 1)
+  })
+  return [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([h]) => h)
 }
 
 /** " (Livery yellow)" when a colour is one of the theme's palette swatches. */
