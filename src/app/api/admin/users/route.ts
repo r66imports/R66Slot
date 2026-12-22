@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { verifyAdminSession } from '@/lib/admin-session'
 import { cookies } from 'next/headers'
 import {
   getAdminUsers,
@@ -12,11 +13,7 @@ import {
 // Only the main Admin account can manage users
 async function isMainAdmin(): Promise<boolean> {
   const cookieStore = await cookies()
-  const session = cookieStore.get('admin-session')
-  if (!session) return false
-  const decoded = Buffer.from(session.value, 'base64').toString('utf-8')
-  const [username] = decoded.split(':')
-  return username === 'Admin'
+  return verifyAdminSession(cookieStore.get('admin-session')?.value)?.username === 'Admin'
 }
 
 export async function GET() {

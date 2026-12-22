@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs'
 import { blobRead, blobWrite } from '@/lib/blob-storage'
 import { getAdminUsers, verifyPassword } from '@/lib/admin-users'
 import { logLoginAttempt } from '@/lib/admin-login-log'
+import { signAdminSession } from '@/lib/admin-session'
 
 const CUSTOMERS_KEY = 'data/customers.json'
 
@@ -95,9 +96,8 @@ export async function POST(request: Request) {
 
 async function setSessionAndRespond(username: string) {
   try {
-    const sessionToken = Buffer.from(
-      `${username}:${Date.now()}:${process.env.SESSION_SECRET || 'dev-secret'}`
-    ).toString('base64')
+    // Signed, never the secret itself — see src/lib/admin-session.ts.
+    const sessionToken = signAdminSession(username)
 
     const cookieStore = await cookies()
     cookieStore.set('admin-session', sessionToken, {
