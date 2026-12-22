@@ -21,6 +21,10 @@ function loadGoogleFont(fontFamily: string) {
   document.head.appendChild(link)
 }
 
+// Only one dropdown open at a time. Moving onto another menu shuts the previous
+// one at once instead of letting it linger through its close grace period.
+let closeOpenDropdown: (() => void) | null = null
+
 // ─── NavLink with hover support + optional dropdown ──────────────────────────
 function NavLink({ item, hConfig, onClick }: {
   item: NonNullable<SiteSettings['header']>['navItems'][0]
@@ -41,11 +45,28 @@ function NavLink({ item, hConfig, onClick }: {
     if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null }
   }
 
+  const closeNow = useRef(() => {})
+  closeNow.current = () => { cancelClose(); setDropOpen(false); setActiveItem(null) }
+  const closeSelf = useRef(() => closeNow.current()).current
+
+  // Register as the open dropdown; shut whichever other one was open.
+  useEffect(() => {
+    if (!dropOpen) {
+      if (closeOpenDropdown === closeSelf) closeOpenDropdown = null
+      return
+    }
+    if (closeOpenDropdown && closeOpenDropdown !== closeSelf) closeOpenDropdown()
+    closeOpenDropdown = closeSelf
+  }, [dropOpen, closeSelf])
+
+  useEffect(() => () => { if (closeOpenDropdown === closeSelf) closeOpenDropdown = null }, [closeSelf])
+
   // Mouse only — touch fires emulated enter/leave that would fight the tap toggle.
   const handlePointerEnter = (e: React.PointerEvent) => {
     if (e.pointerType !== 'mouse') return
     mouseInside.current = true
     cancelClose()
+    if (closeOpenDropdown && closeOpenDropdown !== closeSelf) closeOpenDropdown()
     setDropOpen(true)
   }
   // Short grace period so a cursor that slips off the edge doesn't snap the menu shut.
