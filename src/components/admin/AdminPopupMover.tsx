@@ -39,7 +39,15 @@ export default function AdminPopupMover() {
 
       // Fix the width it opened at, so `w-full max-w-md` boxes can be resized
       // past their class limits without jumping to full width.
-      box.style.width = `${Math.round(r.width)}px`
+      // A page marked data-popup-default="<pct>" (e.g. Accounting = 80) opens
+      // its pop-ups at that share of the screen instead of their class size.
+      const pct = Number(document.querySelector('[data-popup-default]')?.getAttribute('data-popup-default'))
+      if (pct > 0 && pct <= 96) {
+        box.style.width = `${pct}vw`
+        box.style.height = `${pct}vh`
+      } else {
+        box.style.width = `${Math.round(r.width)}px`
+      }
       box.style.maxWidth = '96vw'
       box.style.maxHeight = '96vh'
       box.style.minWidth = '260px'
