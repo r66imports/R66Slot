@@ -24,6 +24,18 @@ const OVERLAY = '.fixed.inset-0.flex.items-center.justify-center, [data-movable-
 const INTERACTIVE =
   'input, textarea, select, button, a, label, option, [role="button"], [role="slider"], [contenteditable="true"]'
 const DRAG_ZONE = 48
+const NOT_ENTRY = new Set(['hidden', 'checkbox', 'radio', 'button', 'submit', 'reset', 'search', 'range', 'color'])
+
+/** Does the box ask for entries? Text/number/date inputs, selects, textareas. */
+function hasEntries(box: HTMLElement): boolean {
+  return Array.from(box.querySelectorAll<HTMLElement>('input, select, textarea, [contenteditable="true"]')).some((el) => {
+    if (el instanceof HTMLInputElement) {
+      if (NOT_ENTRY.has(el.type)) return false
+      if (/^\s*(search|filter)/i.test(el.placeholder)) return false
+    }
+    return true
+  })
+}
 
 export default function AdminPopupMover() {
   useEffect(() => {
@@ -40,9 +52,11 @@ export default function AdminPopupMover() {
       // Fix the width it opened at, so `w-full max-w-md` boxes can be resized
       // past their class limits without jumping to full width.
       // A page marked data-popup-default="<pct>" (e.g. Accounting = 80) opens
-      // its pop-ups at that share of the screen instead of their class size.
+      // its ENTRY pop-ups (ones with fields to fill) at that share of the
+      // screen. Info pop-ups — no fields, or only a search box / tick boxes —
+      // keep their class size.
       const pct = Number(document.querySelector('[data-popup-default]')?.getAttribute('data-popup-default'))
-      if (pct > 0 && pct <= 96) {
+      if (pct > 0 && pct <= 96 && hasEntries(box)) {
         box.style.width = `${pct}vw`
         box.style.height = `${pct}vh`
       } else {
