@@ -56,16 +56,22 @@ export default function AdminPopupMover() {
       // ENTRY pop-ups (ones with fields to fill) at least that big. A box that
       // already opens bigger keeps its own size. Info pop-ups — no fields, or
       // only a search box / tick boxes — keep their class size.
-      const [pw, ph = pw] = (document.querySelector('[data-popup-default]')?.getAttribute('data-popup-default') ?? '')
-        .split('x').map(Number)
-      const ok = (n: number) => n > 0 && n <= 96
-      const entry = ok(pw) && ok(ph) && hasEntries(box)
-      const tw = (window.innerWidth * pw) / 100
-      const th = (window.innerHeight * ph) / 100
-      box.style.width = entry && r.width < tw ? `${pw}vw` : `${Math.round(r.width)}px`
-      if (entry && r.height < th) box.style.height = `${ph}vh`
-      box.style.maxWidth = '96vw'
-      box.style.maxHeight = '96vh'
+      // A box that sizes itself in vw/vh (e.g. Edit Invoice `w-[81vw] h-[94vh]`,
+      // with a full-screen toggle to `w-full h-full`) is left to its classes:
+      // pinning its width, or capping it at 96%, would stop full screen working.
+      const selfSized = /(^|\s)(w|h)-\[[\d.]+v[wh]\]/.test(box.className)
+      if (!selfSized) {
+        const [pw, ph = pw] = (document.querySelector('[data-popup-default]')?.getAttribute('data-popup-default') ?? '')
+          .split('x').map(Number)
+        const ok = (n: number) => n > 0 && n <= 96
+        const entry = ok(pw) && ok(ph) && hasEntries(box)
+        const tw = (window.innerWidth * pw) / 100
+        const th = (window.innerHeight * ph) / 100
+        box.style.width = entry && r.width < tw ? `${pw}vw` : `${Math.round(r.width)}px`
+        if (entry && r.height < th) box.style.height = `${ph}vh`
+        box.style.maxWidth = '96vw'
+        box.style.maxHeight = '96vh'
+      }
       box.style.minWidth = '260px'
       box.style.minHeight = '120px'
       if (getComputedStyle(box).overflow === 'visible') box.style.overflow = 'auto'
@@ -74,6 +80,21 @@ export default function AdminPopupMover() {
       let dx = 0
       let dy = 0
       let drag: { sx: number; sy: number; ox: number; oy: number; left: number; top: number; w: number } | null = null
+
+      // Full screen on/off changes the box's classes: drop any drag offset and
+      // hand-resized size so the new classes take effect.
+      if (selfSized) {
+        let cls = box.className
+        new MutationObserver(() => {
+          if (box.className === cls) return
+          cls = box.className
+          dx = 0
+          dy = 0
+          box.style.translate = ''
+          box.style.width = ''
+          box.style.height = ''
+        }).observe(box, { attributes: true, attributeFilter: ['class'] })
+      }
 
       const inZone = (e: PointerEvent) => {
         const b = box.getBoundingClientRect()
