@@ -51,17 +51,19 @@ export default function AdminPopupMover() {
 
       // Fix the width it opened at, so `w-full max-w-md` boxes can be resized
       // past their class limits without jumping to full width.
-      // A page marked data-popup-default="<pct>" (e.g. Accounting = 80) opens
-      // its ENTRY pop-ups (ones with fields to fill) at that share of the
-      // screen. Info pop-ups — no fields, or only a search box / tick boxes —
-      // keep their class size.
-      const pct = Number(document.querySelector('[data-popup-default]')?.getAttribute('data-popup-default'))
-      if (pct > 0 && pct <= 96 && hasEntries(box)) {
-        box.style.width = `${pct}vw`
-        box.style.height = `${pct}vh`
-      } else {
-        box.style.width = `${Math.round(r.width)}px`
-      }
+      // An element marked data-popup-default="<w>x<h>" (vw x vh, e.g. R66Slot
+      // admin = "81x94", the Edit Invoice size) — or "<pct>" for both — opens
+      // ENTRY pop-ups (ones with fields to fill) at least that big. A box that
+      // already opens bigger keeps its own size. Info pop-ups — no fields, or
+      // only a search box / tick boxes — keep their class size.
+      const [pw, ph = pw] = (document.querySelector('[data-popup-default]')?.getAttribute('data-popup-default') ?? '')
+        .split('x').map(Number)
+      const ok = (n: number) => n > 0 && n <= 96
+      const entry = ok(pw) && ok(ph) && hasEntries(box)
+      const tw = (window.innerWidth * pw) / 100
+      const th = (window.innerHeight * ph) / 100
+      box.style.width = entry && r.width < tw ? `${pw}vw` : `${Math.round(r.width)}px`
+      if (entry && r.height < th) box.style.height = `${ph}vh`
       box.style.maxWidth = '96vw'
       box.style.maxHeight = '96vh'
       box.style.minWidth = '260px'

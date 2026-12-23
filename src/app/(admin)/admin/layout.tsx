@@ -223,7 +223,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <AdminAuthContext.Provider value={authData}>
-      <div className="h-screen flex flex-col overflow-hidden bg-gray-100">
+      {/* data-popup-default: fill-in pop-ups open at least Edit Invoice size (AdminPopupMover) */}
+      <div className="h-screen flex flex-col overflow-hidden bg-gray-100" data-popup-default="81x94">
 
         {/* ── Sticky top nav ── */}
         <header className="flex-shrink-0 bg-secondary text-white z-50 shadow-lg">
