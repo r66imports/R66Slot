@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { buildChecklistPdf, checklistFileName } from '@/lib/checklist-pdf'
 
 interface ChecklistItem {
   id: string
@@ -35,6 +36,7 @@ export default function ChecklistsPage() {
   const [saving, setSaving] = useState<Record<string, boolean>>({})
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
   const [showArchived, setShowArchived] = useState(false)
+  const [pdfBusy, setPdfBusy] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -96,6 +98,34 @@ export default function ChecklistsPage() {
     setChecklists(prev => prev.filter(c => c.id !== id))
     setDeleteConfirm(null)
     if (openId === id) setOpenId(null)
+  }
+
+  const downloadPdf = async (cl: Checklist) => {
+    setPdfBusy(true)
+    try {
+      const doc = await buildChecklistPdf(cl, fmtDate(cl.date))
+      doc.save(checklistFileName(cl))
+    } catch (e) {
+      console.error(e)
+      alert('Could not make the PDF. Please try again.')
+    } finally { setPdfBusy(false) }
+  }
+
+  // Opens the same PDF in a new tab with the print dialog. The tab is opened before
+  // the PDF is built, otherwise the browser blocks it as a pop-up.
+  const printPdf = async (cl: Checklist) => {
+    const win = window.open('', '_blank')
+    if (!win) { alert('Your browser blocked the print tab. Allow pop-ups for this site and try again.'); return }
+    setPdfBusy(true)
+    try {
+      const doc = await buildChecklistPdf(cl, fmtDate(cl.date))
+      doc.autoPrint()
+      win.location.href = String(doc.output('bloburl'))
+    } catch (e) {
+      console.error(e)
+      win.close()
+      alert('Could not make the PDF. Please try again.')
+    } finally { setPdfBusy(false) }
   }
 
   const visible = checklists.filter(c => showArchived ? c.archived : !c.archived)
@@ -185,7 +215,13 @@ export default function ChecklistsPage() {
                       {saving[cl.id] && <span className="text-gray-400 italic">Saving…</span>}
                       {allDone && <span className="text-green-600 font-semibold">✓ All items received!</span>}
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button onClick={() => downloadPdf(cl)} disabled={pdfBusy} className="px-2.5 py-1 border border-blue-200 rounded-lg text-blue-600 font-medium hover:bg-blue-50 disabled:opacity-40">
+                        ⬇ Download PDF
+                      </button>
+                      <button onClick={() => printPdf(cl)} disabled={pdfBusy} className="px-2.5 py-1 border border-blue-200 rounded-lg text-blue-600 font-medium hover:bg-blue-50 disabled:opacity-40">
+                        🖨 Print
+                      </button>
                       {checkedCount > 0 && (
                         <button onClick={() => uncheckAll(cl)} className="px-2.5 py-1 border border-gray-200 rounded-lg text-gray-500 hover:bg-white">
                           Uncheck All
