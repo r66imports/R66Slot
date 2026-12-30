@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { invoiceTotal, paymentBucketOf, paymentSplit, type PaymentSplit, type SplitInvoice } from '@/lib/invoice-payment-split'
 import { useAdminAuth } from '@/lib/admin-auth-context'
+import { buildEventChecklistPdf, checklistFileName } from '@/lib/checklist-pdf'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -626,6 +627,7 @@ function ChecklistDetail({ initial, products, invoices, refreshing, onRefreshInv
   const [deleteConfirm, setDeleteConfirm] = useState(false)
   const [showInvoices, setShowInvoices] = useState(false)
   const [showStats, setShowStats] = useState(false)
+  const [pdfBusy, setPdfBusy] = useState(false)
   // Hiding the Statistics card is a per-browser preference, not part of the checklist.
   const [statsHidden, setStatsHidden] = useState(() => {
     try { return localStorage.getItem(STATS_HIDDEN_KEY) === '1' } catch { return false }
@@ -743,6 +745,56 @@ function ChecklistDetail({ initial, products, invoices, refreshing, onRefreshInv
     update({ excludedInvoiceIds: Array.from(ex) })
   }
 
+  function buildPdf() {
+    const t = report.totals
+    const money = ([['Card', t.card], ['Cash', t.cash], ['EFT', t.eft], ['Other / Credit', t.other], ['Unpaid', t.unpaid]] as const)
+      .filter(([, v]) => v > 0.005).map(([label, v]) => `${label} ${fmtPrice(v)}`)
+    return buildEventChecklistPdf({
+      name: cl.name,
+      location: cl.location,
+      dates: fmtRange(cl.date, cl.dateTo),
+      notes: cl.notes || '',
+      sales: t.count ? [`Total Sales ${fmtPrice(t.sales)} (${t.count} invoice${t.count === 1 ? '' : 's'})`, ...money].join('   |   ') : '',
+      rows: cl.items.filter((it) => it.sku || it.title || it.qtyOut).map((it) => ({
+        sku: it.sku,
+        title: it.title,
+        out: it.qtyOut || 0,
+        qtyIn: it.qtyIn,
+        sold: soldFor(it, report),
+        invoices: allocsFor(it).map((a) => `${a.docNumber} ×${a.qty}`).join(', '),
+        returned: isReturnedOk(it, report),
+      })),
+      totals: { out: q.out, back: q.back, sold: q.sold, returned: `${q.returned}/${q.rows}` },
+      unlisted: report.unlisted,
+    })
+  }
+
+  async function downloadPdf() {
+    setPdfBusy(true)
+    try {
+      (await buildPdf()).save(checklistFileName({ name: cl.name || 'Event' }))
+    } catch (e) {
+      console.error(e)
+      alert('Could not make the PDF. Please try again.')
+    } finally { setPdfBusy(false) }
+  }
+
+  // The tab is opened before the PDF is built, otherwise the browser blocks it as a pop-up.
+  async function printPdf() {
+    const win = window.open('', '_blank')
+    if (!win) { alert('Your browser blocked the print tab. Allow pop-ups for this site and try again.'); return }
+    setPdfBusy(true)
+    try {
+      const doc = await buildPdf()
+      doc.autoPrint()
+      win.location.href = String(doc.output('bloburl'))
+    } catch (e) {
+      console.error(e)
+      win.close()
+      alert('Could not make the PDF. Please try again.')
+    } finally { setPdfBusy(false) }
+  }
+
   const numInput = 'w-16 px-2 py-1.5 text-sm text-right border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400'
 
   return (
@@ -767,7 +819,7 @@ function ChecklistDetail({ initial, products, invoices, refreshing, onRefreshInv
               className="px-2 py-1 border border-gray-200 rounded-lg text-xs w-56 focus:outline-none focus:ring-1 focus:ring-indigo-400" />
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <span className={`text-xs ${saveState === 'error' ? 'text-red-600 font-semibold' : 'text-gray-400'}`}>
             {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? '✓ Saved' : saveState === 'error' ? '⚠ Not saved — check connection' : ''}
           </span>
@@ -775,6 +827,14 @@ function ChecklistDetail({ initial, products, invoices, refreshing, onRefreshInv
             className="text-xs px-3 py-1.5 border border-gray-300 rounded-lg text-gray-600 hover:bg-blue-50 hover:border-blue-400 hover:text-blue-700 disabled:opacity-50"
             title="Re-load invoices to pick up sales captured since this page opened">
             {refreshing ? '⟳ Loading…' : '↺ Refresh Invoices'}
+          </button>
+          <button onClick={downloadPdf} disabled={pdfBusy}
+            className="text-xs px-3 py-1.5 border border-blue-200 rounded-lg text-blue-600 font-medium hover:bg-blue-50 disabled:opacity-40">
+            ⬇ Download PDF
+          </button>
+          <button onClick={printPdf} disabled={pdfBusy}
+            className="text-xs px-3 py-1.5 border border-blue-200 rounded-lg text-blue-600 font-medium hover:bg-blue-50 disabled:opacity-40">
+            🖨 Print
           </button>
           <button onClick={() => update({ archived: !cl.archived })}
             className="text-xs px-3 py-1.5 border border-gray-300 rounded-lg text-gray-600 hover:bg-gray-50">
