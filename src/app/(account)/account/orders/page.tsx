@@ -70,10 +70,31 @@ const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov
 
 const fmt = fmtAmount
 
+const searchWords = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean)
+const squash = (s: string) => s.replace(/[^a-z0-9]/g, '')
+
+/** Every word typed must be in this item's SKU, description or brand. SKU dashes are optional. */
+function itemMatches(item: Item, words: string[]): boolean {
+  const text = `${item.sku} ${item.description} ${item.brand || ''}`.toLowerCase()
+  const sku = squash((item.sku || item.description.split(/[–—]/)[0]).toLowerCase())
+  return words.every(w => text.includes(w) || (squash(w).length > 2 && sku.includes(squash(w))))
+}
+
+function entryMatches(entry: Entry, words: string[]): boolean {
+  if (words.length === 0) return true
+  return entry.items.some(i => itemMatches(i, words)) || String(entry.ref || '').toLowerCase().includes(words.join(' '))
+}
+
+function spoMatches(o: ClientSpo, words: string[]): boolean {
+  if (words.length === 0) return true
+  return o.lines.some(l => l.status !== 'rejected' && itemMatches({ sku: l.sku || '', description: l.description || '', qty: l.qty, price: 0, brand: o.supplierName }, words)) || String(o.ref || '').toLowerCase().includes(words.join(' '))
+}
+
 export default function OrdersPage() {
   const [entries, setEntries] = useState<Entry[]>([])
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState('all')
+  const [search, setSearch] = useState('')
   const [viewingId, setViewingId] = useState<string | null>(null)
   const [emailing, setEmailing] = useState(false)
   const [emailNote, setEmailNote] = useState<{ ok: boolean; text: string } | null>(null)
@@ -142,21 +163,23 @@ export default function OrdersPage() {
 
   const maxMonthly = Math.max(...monthly.map(m => m.total), 1)
 
-  // Filtered entries
-  const filtered = tab === 'all'
-    ? entries
-    : entries.filter(e => {
-        if (tab === 'booking') return e.type === 'booking' || e.type === 'preorder'
-        return e.type === tab
-      })
+  // Search first, then the tab — so the tab counts follow the search
+  const words = useMemo(() => searchWords(search), [search])
+  const searching = words.length > 0
+  const found = useMemo(() => entries.filter(e => entryMatches(e, words)), [entries, words])
+  const foundSpos = useMemo(() => spos.filter(o => spoMatches(o, words)), [spos, words])
+  const inTab = (e: Entry) => tab === 'all' || e.type === tab || (tab === 'booking' && e.type === 'preorder')
+  const filtered = found.filter(inTab)
+  const shown = tab === 'spo' ? foundSpos.length : filtered.length
+  const tabTotal = tab === 'spo' ? spos.length : entries.filter(inTab).length
 
   // Tab counts
   const counts = useMemo(() => {
-    const c: Record<string, number> = { all: entries.length }
-    entries.forEach(e => { c[e.type] = (c[e.type] || 0) + 1 })
+    const c: Record<string, number> = { all: found.length }
+    found.forEach(e => { c[e.type] = (c[e.type] || 0) + 1 })
     c['booking'] = (c['booking'] || 0) + (c['preorder'] || 0)
     return c
-  }, [entries])
+  }, [found])
 
   function downloadStatement() {
     const html = buildStatementHtml(entries)
@@ -311,12 +334,36 @@ export default function OrdersPage() {
         </div>
       </div>
 
-      {/* Tabs */}
+      {/* Search + tabs */}
       <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+        <div className="p-4 border-b border-gray-100">
+          <div className="relative">
+            <input
+              type="text"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search by model, description, brand or SKU…"
+              aria-label="Search your orders and pre-orders"
+              className="w-full border border-gray-200 rounded-xl pl-4 pr-16 py-2.5 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-red-500"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-gray-500 hover:text-red-600"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          {searching && (
+            <p className="text-xs text-gray-500 mt-2">Showing {shown} of {tabTotal}</p>
+          )}
+        </div>
         <div className="flex overflow-x-auto border-b border-gray-100">
           {TABS.map((t) => {
-            const count = t.key === 'spo' ? spos.length : (counts[t.key] || 0)
-            if (t.key !== 'all' && count === 0) return null
+            const count = t.key === 'spo' ? foundSpos.length : (counts[t.key] || 0)
+            if (t.key !== 'all' && t.key !== tab && count === 0) return null
             return (
               <button
                 key={t.key}
@@ -339,9 +386,9 @@ export default function OrdersPage() {
         </div>
 
         {/* List */}
-        {tab === 'spo' ? (
+        {tab === 'spo' && shown > 0 ? (
           <div className="divide-y divide-gray-50">
-            {spos.map((o) => {
+            {foundSpos.map((o) => {
               const st = SPO_STATUS[o.status] || { label: o.status, cls: 'bg-gray-100 text-gray-600' }
               const kept = o.lines.filter((l) => l.status !== 'rejected')
               const d = new Date(o.createdAt)
@@ -367,10 +414,20 @@ export default function OrdersPage() {
               )
             })}
           </div>
-        ) : filtered.length === 0 ? (
+        ) : shown === 0 ? (
           <div className="py-16 text-center text-gray-400">
             <p className="text-4xl mb-3">📭</p>
-            <p className="text-sm">No records in this category</p>
+            <p className="text-sm">{searching ? `Nothing found for "${search.trim()}"${tab === 'all' ? '' : ' in this tab'}` : 'No records in this category'}</p>
+            {searching && tab !== 'all' && found.length > 0 && (
+              <button type="button" onClick={() => setTab('all')} className="mt-3 text-sm font-semibold text-red-600 hover:underline">
+                Show {found.length} in All
+              </button>
+            )}
+            {searching && tab !== 'spo' && foundSpos.length > 0 && (
+              <button type="button" onClick={() => setTab('spo')} className="mt-3 mx-3 text-sm font-semibold text-red-600 hover:underline">
+                Show {foundSpos.length} in Supplier Pre Orders
+              </button>
+            )}
           </div>
         ) : (
           <div className="divide-y divide-gray-50">
@@ -383,6 +440,11 @@ export default function OrdersPage() {
               const outstanding = getOutstanding(entry)
               const isInvoice = entry.type === 'invoice'
               const canView = VIEWABLE.has(entry.type)
+              const showEtas = entry.status !== 'archived' && entry.items.some(i => i.eta)
+              // While searching, list only the matching cars (all of them when the order number matched)
+              const hits = searching ? entry.items.filter(i => itemMatches(i, words)) : []
+              const listed = hits.length > 0 ? hits : entry.items
+              const showLines = showEtas || (hits.length > 0 && entry.items.length > 1)
 
               return (
                 <div key={entry.id}>
@@ -424,13 +486,13 @@ export default function OrdersPage() {
                         </p>
                       )}
                       <p className="text-sm text-gray-500 mt-0.5 truncate">{itemSummary}</p>
-                      {/* Quotes: ETA per car, as posted on the Pre-Order Dashboard */}
-                      {entry.status !== 'archived' && entry.items.some(i => i.eta) && (
+                      {/* Search matches, and for Quotes the ETA per car as posted on the Pre-Order Dashboard */}
+                      {showLines && (
                         <ul className="mt-1.5 space-y-1">
-                          {entry.items.map((i, n) => (
+                          {listed.map((i, n) => (
                             <li key={n} className="flex items-center justify-between gap-2 text-xs">
                               <span className="text-gray-600 truncate">{i.qty > 1 ? `${i.qty} × ` : ''}{i.description || i.sku}</span>
-                              {i.eta
+                              {!showEtas ? null : i.eta
                                 ? <span className="flex-shrink-0 bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full font-medium">ETA: {i.eta}</span>
                                 : <span className="flex-shrink-0 text-gray-400">ETA TBC</span>}
                             </li>

@@ -1,6 +1,7 @@
 import { blobRead } from '@/lib/blob-storage'
+import { db } from '@/lib/db'
 import { DEPOSIT_SHORTFALL_TOLERANCE } from '@/lib/payment-math'
-import { lineSku, sameSku } from '@/lib/line-sku'
+import { lineSku, sameSku, skuKey } from '@/lib/line-sku'
 import { shippingProgressMap, SENT_TO_PACKING_LIST, type ShippingProgress } from '@/lib/shipping-progress'
 
 export interface AccountItem {
@@ -8,6 +9,8 @@ export interface AccountItem {
   description: string
   qty: number
   price: number
+  /** Brand, looked up by SKU — lets the client search their orders by brand. */
+  brand?: string
   /** ETA posted on the Pre-Order Dashboard for this car (document lines only). */
   eta?: string
 }
@@ -47,6 +50,33 @@ export function lineEtaFrom(li: any, linkedItems: any[]): string {
   const sku = lineSku(li)
   const hit = sku ? linkedItems.find((item: any) => sameSku(item.sku, sku)) : undefined
   return hit ? String(hit.eta || '').trim() : ''
+}
+
+/**
+ * Fill in each item's brand by SKU: the Pre-Order Dashboard card first, then the product.
+ * A failed product lookup only means fewer brands to search on — never a failed page.
+ */
+async function addBrands(entries: AccountEntry[], dashboardItems: any[]): Promise<void> {
+  const brands = new Map<string, string>()
+  for (const card of dashboardItems) {
+    const key = skuKey(card.sku)
+    const brand = String(card.brand || '').trim()
+    if (key && brand) brands.set(key, brand)
+  }
+  const items = entries.flatMap(e => e.items)
+  const missing = Array.from(new Set(items.map(i => skuKey(lineSku(i))).filter(k => k && !brands.has(k))))
+  if (missing.length > 0) {
+    try {
+      const res = await db.query(
+        `SELECT UPPER(TRIM(sku)) AS sku, brand FROM products WHERE UPPER(TRIM(sku)) = ANY($1::text[]) AND COALESCE(TRIM(brand), '') <> ''`,
+        [missing]
+      )
+      for (const row of res.rows) brands.set(skuKey(row.sku), String(row.brand).trim())
+    } catch (e) {
+      console.error('[account-orders] brand lookup failed', e)
+    }
+  }
+  for (const item of items) item.brand = brands.get(skuKey(lineSku(item))) || ''
 }
 
 /**
@@ -168,6 +198,8 @@ export async function buildAccountEntries(customerId: string | undefined, email:
       }
     }),
   ]
+
+  await addBrands(entries, dashboardItems)
 
   entries.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
   return entries
