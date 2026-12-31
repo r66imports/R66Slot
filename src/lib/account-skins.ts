@@ -65,6 +65,9 @@ export interface AccountSkin {
   /** Livery band (a CSS background) drawn across the top of the account
    *  sidebar card and again under the logo — team themes only. */
   stripe?: string
+  /** Back office only: offered in Settings → Themes, never in a client's
+   *  My Account picker. */
+  adminOnly?: boolean
 }
 
 export const ACCOUNT_SKINS: AccountSkin[] = [
@@ -619,6 +622,44 @@ export const ACCOUNT_SKINS: AccountSkin[] = [
       inputBg: '#181818',
     },
   },
+  // Cipher Accounting — the look of the Cipher site: near-black navy with a
+  // cyan-to-blue glow. Glow and gradients are in account-skin-cipher.css.
+  {
+    id: 'cipher',
+    adminOnly: true,
+    logo: '/cipher-theme-logo.png?v=1',
+    name: 'Cipher',
+    blurb: 'Cipher Accounting — deep navy with a cyan and blue glow.',
+    dark: true,
+    palette: [
+      { name: 'Cyan', hex: '#46D9FF' },
+      { name: 'Light cyan', hex: '#5CD3FF' },
+      { name: 'Blue', hex: '#2F8BFF' },
+      { name: 'Deep blue', hex: '#2F6BFF' },
+      { name: 'Ice white', hex: '#E8F1FF' },
+      { name: 'White', hex: '#FFFFFF' },
+      { name: 'Steel', hex: '#8FA3BF' },
+      { name: 'Line navy', hex: '#17263D' },
+      { name: 'Card navy', hex: '#0B1424' },
+      { name: 'Near black', hex: '#05080F' },
+    ],
+    colors: {
+      bg: '#05080F',
+      surface: '#0B1424',
+      surface2: '#13213A',
+      border: '#203453',
+      text: '#E8F1FF',
+      muted: '#B0C0D8',
+      faint: '#8FA3BF',
+      accent: '#2563EB',
+      accentFg: '#FFFFFF',
+      accentDark: '#1D4FD0',
+      accentText: '#5CD3FF',
+      strong: '#5CD3FF',
+      strongFg: '#05080F',
+      inputBg: '#0A1322',
+    },
+  },
   // slot-only:start — this block is exempt from the mirror check; do not copy it
   // to R66Emporium. The lanes and chequered swatch are in account-skin-slotcar.css.
   {
@@ -645,6 +686,9 @@ export const ACCOUNT_SKINS: AccountSkin[] = [
   // slot-only:end
 ]
 
+/** The skins a client may pick for My Account. */
+export const CLIENT_SKINS: AccountSkin[] = ACCOUNT_SKINS.filter((s) => !s.adminOnly)
+
 export const DEFAULT_SKIN_ID = 'classic'
 
 /** localStorage key — the skin is applied from here before the API answers. */
@@ -654,8 +698,9 @@ export function getSkin(id: string | null | undefined): AccountSkin {
   return ACCOUNT_SKINS.find((s) => s.id === id) || ACCOUNT_SKINS[0]
 }
 
+/** True for a skin a client may use on My Account (admin-only themes are not). */
 export function isSkinId(id: unknown): id is string {
-  return typeof id === 'string' && ACCOUNT_SKINS.some((s) => s.id === id)
+  return typeof id === 'string' && CLIENT_SKINS.some((s) => s.id === id)
 }
 
 /** The inline custom-property block applied to the account wrapper. */

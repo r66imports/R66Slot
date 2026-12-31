@@ -1,6 +1,6 @@
 'use client'
 
-import { ACCOUNT_SKINS, type AccountSkin } from '@/lib/account-skins'
+import { CLIENT_SKINS, type AccountSkin } from '@/lib/account-skins'
 import { useAccountSkin } from './AccountSkinProvider'
 
 /**
@@ -63,7 +63,7 @@ export function SkinPicker() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 px-2">
-        {ACCOUNT_SKINS.map((s) => {
+        {CLIENT_SKINS.map((s) => {
           const selected = s.id === skinId
           return (
             <button
