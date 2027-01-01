@@ -19,6 +19,7 @@ import { tagPaymentsFromQuote, mergeQuoteRefs, quoteDepositNote } from '@/lib/qu
 import { useAdminAuth } from '@/lib/admin-auth-context'
 import { lineSku, normalizeSku, sameSku, skuFromLineDescription } from '@/lib/line-sku'
 import { FIT_EVENT } from '@/components/admin/AdminSkin'
+import { PRICE_NOTE, hasPriceNote } from '@/lib/price-note'
 import {
   DEFAULT_TEMPLATE, resolveBank, fmtDate, itemisedPayments, amountPaidLabel, fmtDateLong,
   fmtPrice, lineAmt, splitSkuTitle, normalizeMediaUrl, generateDocHTML,
@@ -540,6 +541,11 @@ function DocumentBody({
           <div className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">Terms &amp; Conditions</div>
           <div className="text-xs text-gray-500 whitespace-pre-line">{data.terms}</div>
         </div>
+      )}
+
+      {/* Price note */}
+      {hasPriceNote(data.docType) && (
+        <div className="mb-4 text-xs italic text-gray-600">{PRICE_NOTE}</div>
       )}
 
       {/* Footer */}
@@ -2715,6 +2721,7 @@ async function doEmail(data: DocViewData, template: OrderTemplate, selectedBankA
     ...(data.trackingNumber ? [`Tracking #:  ${data.trackingNumber}`] : []),
     banking,
     data.terms ? `\nTERMS & CONDITIONS\n${data.terms}` : '',
+    hasPriceNote(data.docType) ? `\n${PRICE_NOTE}` : '',
     '',
     `Kind regards,`,
     template.companyName || 'R66 Slot',
@@ -3076,6 +3083,15 @@ async function doDownload(data: DocViewData, template: OrderTemplate, selectedBa
     doc.setTextColor(120)
     const termLines = doc.splitTextToSize(data.terms, pageW - margin * 2)
     doc.text(termLines, margin, y)
+    y += termLines.length * 3.5 + 4
+  }
+
+  // Price note — moves to a new page rather than running into the footer
+  if (hasPriceNote(data.docType)) {
+    doc.setFontSize(8); doc.setFont('helvetica', 'italic'); doc.setTextColor(80)
+    const noteLines = doc.splitTextToSize(PRICE_NOTE, pageW - margin * 2)
+    if (y + noteLines.length * 3.5 > pageH - 16) { doc.addPage(); y = 18 }
+    doc.text(noteLines, margin, y)
   }
 
   // ── Footer ───────────────────────────────────────────────────────────────────

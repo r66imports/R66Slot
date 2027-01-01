@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { PRICE_NOTE, hasPriceNote } from '@/lib/price-note'
 
 type PreOrderItem = {
   id: string
@@ -203,6 +204,7 @@ function buildDocumentHTML(order: PreOrderItem, type: DocType): string {
       ? `<p>This sales order confirms your purchase. Stock will be allocated upon receipt. You will be notified when your item is ready for dispatch. ETA: <strong>${order.estimatedDeliveryDate || 'TBC'}</strong>.</p>`
       : `<p>This quote is valid for 30 days from the date above. Prices are subject to change based on stock availability. To confirm your order, reply to this email or contact us at <strong>info@r66slot.co.za</strong>.</p>`
     }
+    ${hasPriceNote(type) ? `<p style="margin-top:8px;font-style:italic;">${PRICE_NOTE}</p>` : ''}
   </div>
 
   <div class="footer">

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 import { useAnchoredMenu } from '@/hooks/use-anchored-menu'
 import Image from 'next/image'
 import Link from 'next/link'
+import { PRICE_NOTE } from '@/lib/price-note'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -297,6 +298,15 @@ async function buildPDFDoc(
     doc.setFontSize(8); doc.setFont('helvetica', 'normal'); doc.setTextColor(120)
     const termLines = doc.splitTextToSize(template.invoiceTerms, pageW - margin * 2)
     doc.text(termLines, margin, y)
+    y += termLines.length * 3.5 + 4
+  }
+
+  // Price note — moves to a new page rather than running into the footer
+  {
+    doc.setFontSize(8); doc.setFont('helvetica', 'italic'); doc.setTextColor(80)
+    const noteLines = doc.splitTextToSize(PRICE_NOTE, pageW - margin * 2)
+    if (y + noteLines.length * 3.5 > pageH - 16) { doc.addPage(); y = 18 }
+    doc.text(noteLines, margin, y)
   }
 
   // Footer

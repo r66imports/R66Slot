@@ -6,6 +6,7 @@
  * document here and every path follows. Pure string building — safe on server and client.
  */
 
+import { PRICE_NOTE, hasPriceNote } from '@/lib/price-note'
 import { docDepositBreakdown } from '@/lib/payment-math'
 
 export type DocType = 'quote' | 'salesorder' | 'invoice'
@@ -321,6 +322,7 @@ export function generateDocHTML(data: DocViewData, template: OrderTemplate, sele
   ${data.notes ? `<div style="margin-bottom:16px;padding:12px;background:#f9fafb;border-radius:8px"><div style="font-size:11px;font-weight:700;color:#9ca3af;text-transform:uppercase;margin-bottom:4px">Notes</div><div style="font-size:12px;color:#4b5563;white-space:pre-line">${data.notes}</div></div>` : ''}
   ${bankHTML}
   ${data.terms ? `<div style="margin-bottom:16px"><div style="font-size:11px;font-weight:700;color:#9ca3af;text-transform:uppercase;margin-bottom:4px">Terms &amp; Conditions</div><div style="font-size:12px;color:#6b7280;white-space:pre-line">${data.terms}</div></div>` : ''}
+  ${hasPriceNote(data.docType) ? `<div style="margin-bottom:16px;font-size:12px;font-style:italic;color:#4b5563">${PRICE_NOTE}</div>` : ''}
   ${template.footerText ? `<div style="padding-top:16px;border-top:1px solid #e5e7eb;text-align:center;font-size:12px;color:#9ca3af">${template.footerText}</div>` : ''}
   </body></html>`
 }
